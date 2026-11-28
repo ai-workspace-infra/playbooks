@@ -1,0 +1,11 @@
+# Managed by Ansible (roles/vhosts/xconnect-edge-agent)
+# Hot-reloaded via fsnotify and SIGHUP (systemctl reload xconnect-edge-agent) without dropping tunnels.
+enabled: {{ agent_dd_trace_enabled | bool | lower }}
+provider: {{ 'ddtrace' if (agent_dd_trace_enabled | bool) else 'none' }}
+ddtrace:
+  enabled: {{ agent_dd_trace_enabled | bool | lower }}
+{% if agent_dd_trace_agent_url | default('') | trim | length > 0 %}
+  agent_url: {{ agent_dd_trace_agent_url | to_json }}
+{% endif %}
+  agent_host: {{ agent_dd_agent_host | to_json }}
+  agent_port: {{ agent_dd_trace_agent_port | string | to_json }}

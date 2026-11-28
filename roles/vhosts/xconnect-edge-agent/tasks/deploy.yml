@@ -203,6 +203,15 @@
   when: not (agent_proxy_conf_d_enabled | bool)
   notify: Restart agent-proxy
 
+- name: Deploy hot-reloadable telemetry configuration
+  ansible.builtin.template:
+    src: telemetry.yaml.j2
+    dest: "{{ agent_telemetry_config_path }}"
+    owner: "{{ agent_proxy_user }}"
+    group: "{{ agent_proxy_group }}"
+    mode: "0600"
+  notify: Reload agent-proxy telemetry
+
 - name: Install agent systemd service
   ansible.builtin.template:
     src: agent-proxy.service.j2
