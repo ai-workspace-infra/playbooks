@@ -5,11 +5,17 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory={{ agent_proxy_config_dir }}
+Environment="TELEMETRY_CONFIG_PATH={{ agent_telemetry_config_path }}"
 Environment="DD_TRACE_ENABLED={{ agent_dd_trace_enabled | bool | ternary('true', 'false') }}"
+{% if agent_dd_trace_agent_url | default('') | trim | length > 0 %}
+Environment="DD_TRACE_AGENT_URL={{ agent_dd_trace_agent_url }}"
+{% else %}
 Environment="DD_AGENT_HOST={{ agent_dd_agent_host }}"
 Environment="DD_TRACE_AGENT_PORT={{ agent_dd_trace_agent_port }}"
+{% endif %}
 ExecStartPre=/usr/bin/test -r {{ agent_proxy_config_path }}
-ExecStart={{ agent_proxy_binary_path }} -config {{ agent_proxy_config_path }}
+ExecStart={{ agent_proxy_binary_path }} -config {{ agent_proxy_config_path }} -telemetry-config {{ agent_telemetry_config_path }}
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
 User={{ agent_proxy_user }}
 Group={{ agent_proxy_group }}
