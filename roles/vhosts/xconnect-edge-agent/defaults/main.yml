@@ -102,7 +102,7 @@ xray_tcp_api_server: "127.0.0.1:{{ xray_tcp_api_port }}"
 # DDTrace APM defaults (hot-reloadable via telemetry.yaml + SIGHUP without restarting proxy tunnels)
 agent_telemetry_config_file: "telemetry.yaml"
 agent_telemetry_config_path: "{{ agent_proxy_config_dir }}/{{ agent_telemetry_config_file }}"
-agent_dd_trace_enabled: false
-agent_dd_trace_agent_url: ""
+agent_dd_trace_enabled: true
+agent_dd_trace_agent_url: "https://prod-k3s-v6.svc.plus"
 agent_dd_agent_host: "datakit-service.observability-prod.svc"
 agent_dd_trace_agent_port: "9529"
