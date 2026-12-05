@@ -5,6 +5,8 @@ manual `ansible-pull` work by ensuring `git` and `ansible-core` are installed.
 It supports Debian-family hosts using APT and RedHat-family hosts using DNF or
 DNF5. The Debian-family path refreshes package metadata when the cached index
 is older than one hour.
+APT does not install optional recommended packages, keeping the WSL bootstrap
+limited to Ansible Core rather than the full Ansible bundle.
 
 Run this entrypoint **on the target Linux host** because it uses a local
 connection:

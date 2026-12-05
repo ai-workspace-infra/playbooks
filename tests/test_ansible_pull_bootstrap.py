@@ -20,6 +20,7 @@ class AnsiblePullBootstrapTests(unittest.TestCase):
         self.assertIn("ansible.builtin.package:", playbook)
         self.assertIn("- git\n          - ansible-core", playbook)
         self.assertIn("ansible.builtin.apt:", playbook)
+        self.assertIn("install_recommends: false", playbook)
         self.assertIn("cache_valid_time: 3600", playbook)
 
     def test_entrypoint_runs_locally_and_checks_ansible_pull(self) -> None:
