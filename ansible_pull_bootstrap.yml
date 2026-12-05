@@ -22,12 +22,22 @@
         cache_valid_time: 3600
       when: ansible_facts['pkg_mgr'] == 'apt'
 
-    - name: Install Git and Ansible Core for local pulls
+    - name: Install Git and Ansible Core from APT without optional recommendations
+      ansible.builtin.apt:
+        name:
+          - git
+          - ansible-core
+        state: present
+        install_recommends: false
+      when: ansible_facts['pkg_mgr'] == 'apt'
+
+    - name: Install Git and Ansible Core from DNF
       ansible.builtin.package:
         name:
           - git
           - ansible-core
         state: present
+      when: ansible_facts['pkg_mgr'] in ['dnf', 'dnf5']
 
     - name: Resolve the installed ansible-pull executable
       ansible.builtin.command:
