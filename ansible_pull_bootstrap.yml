@@ -1,0 +1,58 @@
+---
+- name: Install and verify the local ansible-pull runtime
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Require a supported Debian or RPM package manager
+      ansible.builtin.assert:
+        that:
+          - >-
+            (ansible_facts['os_family'] == 'Debian' and
+            ansible_facts['pkg_mgr'] == 'apt') or
+            (ansible_facts['os_family'] == 'RedHat' and
+            ansible_facts['pkg_mgr'] in ['dnf', 'dnf5'])
+        fail_msg: >-
+          This bootstrap entrypoint supports Debian/APT and RedHat/DNF systems.
+
+    - name: Refresh the Debian package index when required
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+      when: ansible_facts['pkg_mgr'] == 'apt'
+
+    - name: Install Git and Ansible Core from APT without optional recommendations
+      ansible.builtin.apt:
+        name:
+          - git
+          - ansible-core
+        state: present
+        install_recommends: false
+      when: ansible_facts['pkg_mgr'] == 'apt'
+
+    - name: Install Git and Ansible Core from DNF
+      ansible.builtin.package:
+        name:
+          - git
+          - ansible-core
+        state: present
+      when: ansible_facts['pkg_mgr'] in ['dnf', 'dnf5']
+
+    - name: Resolve the installed ansible-pull executable
+      ansible.builtin.command:
+        argv: [bash, -lc, command -v ansible-pull]
+      register: ansible_pull_bootstrap_binary
+      changed_when: false
+
+    - name: Verify ansible-pull can report its version
+      ansible.builtin.command:
+        argv: ['{{ ansible_pull_bootstrap_binary.stdout | trim }}', --version]
+      register: ansible_pull_bootstrap_version
+      changed_when: false
+
+    - name: Report the local pull runtime
+      ansible.builtin.debug:
+        msg: >-
+          ansible-pull is ready at {{ ansible_pull_bootstrap_binary.stdout | trim }}
+          ({{ ansible_pull_bootstrap_version.stdout_lines[0] }}).
