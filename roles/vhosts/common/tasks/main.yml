@@ -131,7 +131,7 @@
   tags: [ansible_pull, baseline]
 
 - name: Base | allow HTTP/HTTPS ports
-  ansible.builtin.import_tasks: firewall_ports.yml
+  ansible.builtin.include_tasks: firewall_ports.yml
   when:
     - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - common_firewall.enabled | default(true) | bool
