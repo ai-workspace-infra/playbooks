@@ -10,7 +10,9 @@
   ansible.builtin.command: "timedatectl set-timezone Asia/Shanghai"
   changed_when: false
   become: true
-  when: ansible_os_family != 'Darwin'
+  when:
+    - ansible_os_family != 'Darwin'
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
 
 - name: Base | resolve canonical hostname (never overwrite with localhost)
   ansible.builtin.set_fact:
@@ -29,6 +31,7 @@
     mode: "0644"
   become: true
   when:
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - ansible_os_family != 'Darwin'
     - enable_set_hostname | default(true) | bool
     - common_resolved_hostname | default('') | trim | length > 0
@@ -39,6 +42,7 @@
     name: "{{ common_resolved_hostname }}"
   become: true
   when:
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - ansible_os_family != 'Darwin'
     - enable_set_hostname | default(true) | bool
     - common_resolved_hostname | default('') | trim | length > 0
@@ -53,6 +57,7 @@
     mode: "0644"
   become: true
   when:
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - ansible_os_family != 'Darwin'
     - enable_set_hostname | default(true) | bool
     - common_resolved_hostname | default('') | trim | length > 0
@@ -64,7 +69,9 @@
     path: '{{ item }}'
   loop: [/root/.ssh, /root/.ssh/authorized_keys]
   register: common_root_ssh_paths
-  when: ansible_os_family != 'Darwin'
+  when:
+    - ansible_os_family != 'Darwin'
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
 
 - name: Base | enforce existing root SSH path permissions
   tags: [common_ssh_permissions]
@@ -73,22 +80,28 @@
     mode: '{{ "0700" if item.item == "/root/.ssh" else "0600" }}'
   loop: '{{ common_root_ssh_paths.results }}'
   when:
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - ansible_os_family != 'Darwin'
     - item.stat.exists | default(false)
 
 - name: Base | harden ssh config
   ansible.builtin.import_tasks: harden_ssh.yml
   tags: [ssh, security]
-  when: ansible_os_family != 'Darwin'
+  when:
+    - ansible_os_family != 'Darwin'
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
 
 - name: Base | drop the Caddy apt source while its signing key is expired
   ansible.builtin.import_tasks: caddy_apt_source.yml
-  when: ansible_os_family == 'Debian'
+  when:
+    - ansible_os_family == 'Debian'
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
 
 - name: Base | configure fail2ban
   ansible.builtin.import_tasks: fail2ban.yml
   tags: [fail2ban, security]
   when:
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - ansible_os_family != 'Darwin'
     - common_fail2ban_enabled | default(false) | bool
 
@@ -96,12 +109,14 @@
   ansible.builtin.import_tasks: disable_non_core_services.yml
   tags: [baseline, cleanup]
   when:
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - ansible_os_family != 'Darwin'
     - common_disable_non_core_services_enabled | default(true) | bool
 
 - name: Base | file limits
   ansible.builtin.import_tasks: limits.yml
   when:
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - common_security_limits.enabled | default(true) | bool
     - ansible_os_family != 'Darwin'
   tags: [limits, baseline]
@@ -118,6 +133,7 @@
 - name: Base | allow HTTP/HTTPS ports
   ansible.builtin.import_tasks: firewall_ports.yml
   when:
+    - "'wsl' not in (ansible_facts.virtualization_tech_guest | default([]))"
     - common_firewall.enabled | default(true) | bool
     - ansible_os_family != 'Darwin'
   tags: [firewall, baseline]
