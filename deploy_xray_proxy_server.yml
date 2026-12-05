@@ -147,7 +147,6 @@
                  | map(attribute='fqdn') | list
                ) if (xconnect_local_topology is defined and xconnect_local_topology.spec is defined and xconnect_local_topology.spec.pools is defined) else []
              )
-           + (['jp-xconnect-01.svc.plus', 'jp-xconnect-02.svc.plus', 'jp-xconnect.svc.plus', 'tky-proxy.svc.plus'] if (agent_id.endswith('.svc.plus') or inventory_hostname.endswith('.svc.plus')) else [])
          ) | reject('equalto', '') | unique | list }}
     vault_agent_tls_secret_path: >-
       {{ hostvars[inventory_hostname].get('vault_tls_secret_path',
