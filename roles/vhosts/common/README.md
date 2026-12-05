@@ -147,3 +147,7 @@ Pre-existing accounts without ownership markers still fail unless the host sets
 `common_os_identity_adopt_existing: true`, which then writes the root-owned 0600
 markers. `common_os_identity_preserve_groups` / `common_os_identity_preserve_password`
 list legacy groups/password state an adopted account may keep (default: none).
+
+## WSL
+
+When Ansible reports `wsl` in `virtualization_tech_guest`, host-sensitive timezone, hostname, SSH, firewall, service cleanup and limits tasks are skipped. Debian package and repository tasks retain their explicit opt-in settings. This does not configure Windows networking or start SSH.
