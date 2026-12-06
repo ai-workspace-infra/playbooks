@@ -3,8 +3,6 @@
   when: victoria_archive_enabled | bool
   vars:
     victoria_archive_cache: /var/cache/victoria-archive
-    victoria_archive_tls_cert: "/etc/fluxgate/tls/{{ victoria_archive_domain }}.fullchain.pem"
-    victoria_archive_tls_key: "/etc/fluxgate/tls/{{ victoria_archive_domain }}.key"
     victoria_archive_site: "/etc/fluxgate/conf.d/{{ victoria_archive_domain }}.conf"
     victoria_archive_units:
       - run-victoria_archive_cache.mount
@@ -20,6 +18,8 @@
           - ansible_facts.architecture == 'x86_64'
           - victoria_archive_domain is match('^[a-z0-9][a-z0-9.-]+[a-z0-9]$')
           - victoria_archive_domain != victoria_archive_target
+          - victoria_archive_tls_cert is match('^/etc/fluxgate/tls/[A-Za-z0-9_.-]+\.(pem|crt)$')
+          - victoria_archive_tls_key is match('^/etc/fluxgate/tls/[A-Za-z0-9_.-]+\.key$')
           - victoria_archive_release is match('^victoria-archive-v[0-9]+\.[0-9]+\.[0-9]+$')
           - victoria_archive_release_sha256 is match('^[a-f0-9]{64}$')
           - victoria_archive_vmauth_url is match('^https://')
@@ -73,6 +73,16 @@
           - -verify_hostname
           - "{{ victoria_archive_domain }}"
           - "{{ victoria_archive_tls_cert }}"
+      check_mode: false
+      changed_when: false
+
+    - name: Verify the certificate matches the ingress private key
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          cert_key=$(openssl x509 -in {{ victoria_archive_tls_cert | quote }} -pubkey -noout)
+          ingress_key=$(openssl pkey -in {{ victoria_archive_tls_key | quote }} -pubout)
+          test "$cert_key" = "$ingress_key"
       check_mode: false
       changed_when: false
 

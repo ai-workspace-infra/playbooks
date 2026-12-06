@@ -9,12 +9,13 @@ This opt-in role installs the SIT archive receiver on an explicitly nominated De
 | `victoria_archive_enabled` | Set to `true` for the nominated host. |
 | `victoria_archive_target` | The exact hostname returned by the host's FQDN fact. |
 | `victoria_archive_domain` | Archive HTTPS hostname. |
+| `victoria_archive_tls_cert`, `victoria_archive_tls_key` | Optional explicit paths to a deployment-managed certificate and key already in `/etc/fluxgate/tls`. The certificate must cover the archive hostname. |
 | `victoria_archive_release` | VictoriaStack release tag in the form `victoria-archive-vX.Y.Z`. |
 | `victoria_archive_release_sha256` | SHA-256 of the published `victoria-archive-linux-amd64.tar.gz`. |
 | `victoria_archive_vmauth_url` | HTTPS URL of the pinned VictoriaMetrics vmutils Linux amd64 archive containing `vmauth-prod`. |
 | `victoria_archive_vmauth_sha256` | SHA-256 of the vmutils archive. |
 
-Deliver the release's S3 bootstrap credential as root-owned mode 0600 `/etc/credstore.encrypted/victoria-archive-bootstrap`, encrypted on this host with the systemd credential name `archive-bootstrap`. Deliver the vmauth configuration in the same way as `/etc/credstore.encrypted/victoria-archive-auth` with credential name `auth.yaml`. Keep keys and passwords in the approved secret store and pass them through the provisioning process out of band. Deliver the ingress certificate and key under `/etc/fluxgate/tls/<archive-hostname>.fullchain.pem` and `/etc/fluxgate/tls/<archive-hostname>.key`. The private key must be root-owned mode 0600. Fluxgate must already be running and import its site fragments.
+Deliver the release's S3 bootstrap credential as root-owned mode 0600 `/etc/credstore.encrypted/victoria-archive-bootstrap`, encrypted on this host with the systemd credential name `archive-bootstrap`. Deliver the vmauth configuration in the same way as `/etc/credstore.encrypted/victoria-archive-auth` with credential name `auth.yaml`. Keep keys and passwords in the approved secret store and pass them through the provisioning process out of band. The default ingress files are `/etc/fluxgate/tls/<archive-hostname>.fullchain.pem` and `/etc/fluxgate/tls/<archive-hostname>.key`. For a certificate already managed on the host, set both TLS path variables to keep using the existing renewal path. The private key must be root-owned mode 0600. Fluxgate must already be running and import its site fragments.
 
 ## Pull and verify
 

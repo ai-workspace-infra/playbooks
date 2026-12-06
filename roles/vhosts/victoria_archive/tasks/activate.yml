@@ -165,7 +165,11 @@
           - "https://{{ victoria_archive_domain }}/api/v1/write"
       register: victoria_archive_unauthenticated
       changed_when: false
-      failed_when: victoria_archive_unauthenticated.rc != 0 or victoria_archive_unauthenticated.stdout != '401'
+      until:
+        - victoria_archive_unauthenticated.rc == 0
+        - victoria_archive_unauthenticated.stdout == '401'
+      retries: 4
+      delay: 1
   rescue:
     - name: Restore the previous archive site when present
       ansible.builtin.copy:
