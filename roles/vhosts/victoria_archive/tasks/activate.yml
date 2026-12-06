@@ -1,0 +1,199 @@
+---
+- name: Extract the released receiver, replay tool and service units
+  ansible.builtin.unarchive:
+    src: "{{ victoria_archive_cache }}/{{ victoria_archive_release }}.tar.gz"
+    dest: "{{ victoria_archive_cache }}/{{ victoria_archive_release }}"
+    remote_src: true
+
+- name: Extract the verified vmauth executable
+  ansible.builtin.unarchive:
+    src: "{{ victoria_archive_cache }}/vmauth-{{ victoria_archive_vmauth_sha256 }}.tar.gz"
+    dest: "{{ victoria_archive_cache }}/vmauth-{{ victoria_archive_vmauth_sha256 }}"
+    remote_src: true
+    include: [vmauth-prod]
+
+- name: Install the archive receiver and S3FS credential helper
+  ansible.builtin.copy:
+    src: "{{ victoria_archive_cache }}/{{ victoria_archive_release }}/{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+    remote_src: true
+  loop:
+    - {src: victoria-archive, dest: /usr/local/bin/victoria-archive, mode: "0755"}
+    - {src: victoria-archive-cred.so, dest: /usr/local/lib/victoria-archive-cred.so, mode: "0644"}
+    - {src: credentials/victoria-archive-sts, dest: /usr/local/libexec/victoria-archive-sts, mode: "0755"}
+  register: victoria_archive_runtime
+
+- name: Install vmauth
+  ansible.builtin.copy:
+    src: "{{ victoria_archive_cache }}/vmauth-{{ victoria_archive_vmauth_sha256 }}/vmauth-prod"
+    dest: /usr/local/libexec/victoria-archive-vmauth
+    owner: root
+    group: root
+    mode: "0755"
+    remote_src: true
+  register: victoria_archive_vmauth_binary
+
+- name: Read the released S3FS mount template
+  ansible.builtin.slurp:
+    src: "{{ victoria_archive_cache }}/{{ victoria_archive_release }}/systemd/srv-victoria_archive.sts.mount.example"
+  register: victoria_archive_mount_template
+
+- name: Bind the SIT archive mount to the service UID and GID
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/srv-victoria_archive.mount
+    owner: root
+    group: root
+    mode: "0644"
+    content: >-
+      {{ victoria_archive_mount_template.content | b64decode
+         | replace('ARCHIVE_UID', victoria_archive_account.uid | string)
+         | replace('ARCHIVE_GID', victoria_archive_account.group | string) }}
+  register: victoria_archive_mount_unit
+
+- name: Install the receiver, cache and authentication units
+  ansible.builtin.copy:
+    src: "{{ victoria_archive_cache }}/{{ victoria_archive_release }}/systemd/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+    remote_src: true
+  loop: "{{ victoria_archive_units }}"
+  register: victoria_archive_service_units
+
+- name: Create the vmauth override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/victoria-archive-vmauth.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Load vmauth credentials from encrypted persistent storage
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/victoria-archive-vmauth.service.d/credentials.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=/usr/local/libexec/victoria-archive-vmauth -httpListenAddr=127.0.0.1:18427 -auth.config=%d/auth.yaml
+      LoadCredential=
+      LoadCredentialEncrypted=auth.yaml:/etc/credstore.encrypted/victoria-archive-auth
+  register: victoria_archive_auth_unit
+
+- name: Verify the archive systemd units
+  ansible.builtin.command:
+    argv:
+      - systemd-analyze
+      - verify
+      - /etc/systemd/system/srv-victoria_archive.mount
+      - /etc/systemd/system/victoria-archive.service
+      - /etc/systemd/system/victoria-archive-vmauth.service
+  changed_when: false
+
+- name: Start the archive mount and verify S3FS
+  ansible.builtin.systemd_service:
+    name: srv-victoria_archive.mount
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if victoria_archive_mount_unit.changed or victoria_archive_runtime.changed else 'started' }}"
+
+- name: Start the archive receiver
+  ansible.builtin.systemd_service:
+    name: victoria-archive.service
+    enabled: true
+    state: "{{ 'restarted' if victoria_archive_runtime.changed or victoria_archive_service_units.changed else 'started' }}"
+
+- name: Start the archive authentication service
+  ansible.builtin.systemd_service:
+    name: victoria-archive-vmauth.service
+    enabled: true
+    state: >-
+      {{ 'restarted' if victoria_archive_vmauth_binary.changed or victoria_archive_auth_unit.changed
+         or victoria_archive_service_units.changed else 'started' }}
+
+- name: Verify the receiver and authentication listeners before exposing the site
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ item }}"
+    timeout: 10
+  loop: [18428, 18427]
+
+- name: Publish the archive site through Fluxgate
+  block:
+    - name: Render the isolated archive site
+      ansible.builtin.template:
+        src: fluxgate.conf.j2
+        dest: "{{ victoria_archive_site }}"
+        backup: true
+        owner: root
+        group: root
+        mode: "0644"
+      register: victoria_archive_site_config
+
+    - name: Validate the live Fluxgate configuration with the archive site
+      ansible.builtin.command:
+        argv: [/usr/local/bin/fluxgate, validate, --strict-gitops, --offline, --config, /etc/fluxgate/Fluxgatefile]
+      changed_when: false
+
+    - name: Reload Fluxgate without restarting the listener
+      ansible.builtin.command:
+        argv: [systemctl, kill, --signal=HUP, --kill-whom=main, fluxgate.service]
+      when: victoria_archive_site_config.changed
+
+    - name: Verify TLS and reject anonymous archive traffic
+      ansible.builtin.command:
+        argv:
+          - curl
+          - --silent
+          - --show-error
+          - --max-time
+          - "5"
+          - --resolve
+          - "{{ victoria_archive_domain }}:443:127.0.0.1"
+          - --output
+          - /dev/null
+          - --write-out
+          - "%{http_code}"
+          - --data
+          - ""
+          - "https://{{ victoria_archive_domain }}/api/v1/write"
+      register: victoria_archive_unauthenticated
+      changed_when: false
+      until:
+        - victoria_archive_unauthenticated.rc == 0
+        - victoria_archive_unauthenticated.stdout == '401'
+      retries: 4
+      delay: 1
+  rescue:
+    - name: Restore the previous archive site when present
+      ansible.builtin.copy:
+        src: "{{ victoria_archive_site_config.backup_file }}"
+        dest: "{{ victoria_archive_site }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when: victoria_archive_site_config.backup_file is defined
+
+    - name: Remove the newly created archive site after failed validation
+      ansible.builtin.file:
+        path: "{{ victoria_archive_site }}"
+        state: absent
+      when:
+        - victoria_archive_site_config.changed | default(false)
+        - victoria_archive_site_config.backup_file is not defined
+
+    - name: Reload the restored Fluxgate configuration
+      ansible.builtin.command:
+        argv: [systemctl, kill, --signal=HUP, --kill-whom=main, fluxgate.service]
+      when: victoria_archive_site_config.changed | default(false)
+
+    - name: Report the failed archive ingress deployment
+      ansible.builtin.fail:
+        msg: "Victoria archive ingress validation failed. Check the failed task and Fluxgate logs."

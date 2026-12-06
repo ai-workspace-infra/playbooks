@@ -1,0 +1,161 @@
+---
+- name: Install the SIT Victoria archive receiver
+  when: victoria_archive_enabled | bool
+  vars:
+    victoria_archive_cache: /var/cache/victoria-archive
+    victoria_archive_site: "/etc/fluxgate/conf.d/{{ victoria_archive_domain }}.conf"
+    victoria_archive_units:
+      - run-victoria_archive_cache.mount
+      - victoria-archive.service
+      - victoria-archive-vmauth.service
+  block:
+    - name: Require an explicit target and pinned package digests
+      ansible.builtin.assert:
+        that:
+          - victoria_archive_target | length > 0
+          - victoria_archive_target == ansible_facts.fqdn
+          - ansible_facts.os_family == 'Debian'
+          - ansible_facts.architecture == 'x86_64'
+          - victoria_archive_domain is match('^[a-z0-9][a-z0-9.-]+[a-z0-9]$')
+          - victoria_archive_domain != victoria_archive_target
+          - victoria_archive_tls_cert is match('^/etc/fluxgate/tls/[A-Za-z0-9_.-]+\.(pem|crt)$')
+          - victoria_archive_tls_key is match('^/etc/fluxgate/tls/[A-Za-z0-9_.-]+\.key$')
+          - victoria_archive_release is match('^victoria-archive-v[0-9]+\.[0-9]+\.[0-9]+$')
+          - victoria_archive_release_sha256 is match('^[a-f0-9]{64}$')
+          - victoria_archive_vmauth_url is match('^https://')
+          - victoria_archive_vmauth_sha256 is match('^[a-f0-9]{64}$')
+
+    - name: Check delivered credentials, TLS and ingress prerequisites
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop:
+        - /etc/credstore.encrypted/victoria-archive-bootstrap
+        - /etc/credstore.encrypted/victoria-archive-auth
+        - "{{ victoria_archive_tls_cert }}"
+        - "{{ victoria_archive_tls_key }}"
+        - /etc/fluxgate/Fluxgatefile
+      register: victoria_archive_prerequisites
+
+    - name: Require root-owned inputs before any package or service changes
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg | default(false)
+          - item.stat.uid | default(-1) == 0
+          - item.stat.size | default(0) > 0
+          - item.item not in victoria_archive_protected or item.stat.mode | default('') == '0600'
+        fail_msg: "Missing or unsafe Victoria archive prerequisite {{ item.item }}"
+      vars:
+        victoria_archive_protected:
+          - /etc/credstore.encrypted/victoria-archive-bootstrap
+          - /etc/credstore.encrypted/victoria-archive-auth
+          - "{{ victoria_archive_tls_key }}"
+      loop: "{{ victoria_archive_prerequisites.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Confirm Fluxgate is running before delivering the archive site
+      ansible.builtin.command:
+        argv: [systemctl, is-active, fluxgate.service]
+      check_mode: false
+      changed_when: false
+
+    - name: Verify the certificate chain and hostname
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - verify
+          - -untrusted
+          - "{{ victoria_archive_tls_cert }}"
+          - -verify_hostname
+          - "{{ victoria_archive_domain }}"
+          - "{{ victoria_archive_tls_cert }}"
+      check_mode: false
+      changed_when: false
+
+    - name: Verify the certificate matches the ingress private key
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          cert_key=$(openssl x509 -in {{ victoria_archive_tls_cert | quote }} -pubkey -noout)
+          ingress_key=$(openssl pkey -in {{ victoria_archive_tls_key | quote }} -pubout)
+          test "$cert_key" = "$ingress_key"
+      check_mode: false
+      changed_when: false
+
+    - name: Install S3FS and receiver dependencies
+      ansible.builtin.apt:
+        name: [s3fs, curl, python3]
+        state: present
+
+    - name: Create the archive runtime identity
+      ansible.builtin.group:
+        name: victoria-archive
+        system: true
+
+    - name: Configure the archive process account
+      ansible.builtin.user:
+        name: victoria-archive
+        group: victoria-archive
+        shell: /usr/sbin/nologin
+        system: true
+        create_home: false
+      register: victoria_archive_account
+
+    - name: Detect whether the archive directory is already mounted
+      ansible.builtin.command:
+        argv: [findmnt, -n, -o, FSTYPE, --mountpoint, /srv/victoria_archive]
+      check_mode: false
+      changed_when: false
+      failed_when: victoria_archive_mount_probe.rc not in [0, 1]
+      register: victoria_archive_mount_probe
+
+    - name: Require S3FS if anything is mounted on the archive directory
+      ansible.builtin.assert:
+        that: victoria_archive_mount_probe.rc == 1 or victoria_archive_mount_probe.stdout == 'fuse.s3fs'
+
+    - name: Create the protected directories for deployment
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - "{{ victoria_archive_cache }}"
+        - "{{ victoria_archive_cache }}/{{ victoria_archive_release }}"
+        - "{{ victoria_archive_cache }}/vmauth-{{ victoria_archive_vmauth_sha256 }}"
+
+    - name: Create the root-owned mountpoint beneath the archive filesystem
+      ansible.builtin.file:
+        path: /srv/victoria_archive
+        state: directory
+        owner: root
+        group: root
+        mode: "0000"
+      when: victoria_archive_mount_probe.rc == 1
+
+    - name: Download checked deployment packages
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        checksum: "sha256:{{ item.sha256 }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - url: "https://github.com/ai-workspace-infra/VictoriaStack/releases/download/{{ victoria_archive_release }}/victoria-archive-linux-amd64.tar.gz"
+          sha256: "{{ victoria_archive_release_sha256 }}"
+          dest: "{{ victoria_archive_cache }}/{{ victoria_archive_release }}.tar.gz"
+        - url: "{{ victoria_archive_vmauth_url }}"
+          sha256: "{{ victoria_archive_vmauth_sha256 }}"
+          dest: "{{ victoria_archive_cache }}/vmauth-{{ victoria_archive_vmauth_sha256 }}.tar.gz"
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: Install and validate the archive services
+      when: not ansible_check_mode
+      ansible.builtin.include_tasks: activate.yml
