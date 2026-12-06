@@ -3,7 +3,8 @@
   ansible.builtin.assert:
     that:
       - vault_jwt_workload_identity_mode in ['configure', 'inspect', 'refresh', 'verify']
-      - vault_jwt_workload_identity_runtime in ['k3s', 'kubernetes']
+      - vault_jwt_workload_identity_runtime in ['k3s', 'kubernetes', 'wsl-k3s']
+      - vault_jwt_workload_identity_runtime != 'wsl-k3s' or (vault_jwt_workload_identity_config.wsl_distribution | default('') | length > 0 and vault_jwt_workload_identity_config.wsl_user | default('') | length > 0)
       - vault_jwt_workload_identity_config is mapping
       - vault_jwt_workload_identity_config.identity is mapping
       - vault_jwt_workload_identity_config.host | length > 0
