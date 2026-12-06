@@ -6,6 +6,14 @@ parameters and has no cluster-generation, namespace, audience, Vault endpoint or
 Kubernetes version defaults. The caller must validate CMDB, node identity,
 host-key attestation and receipt provenance.
 
+For Windows-hosted WSL K3s, select `wsl-k3s` and supply explicit
+`wsl_distribution` and `wsl_user` in the config. The Windows SSH management
+account and Linux management account are separately specified; commands remain
+limited to the same read and TokenRequest allowlist. A non-root WSL user needs
+the same narrowly scoped sudo grant as the K3s runtime. Root is supported only
+for an explicitly authorized bootstrap. This adapter does not establish the
+host-key trust or bootstrap-receipt provenance required of the caller.
+
 `vault_jwt_workload_identity_mode` is `configure`, `inspect`, `refresh`, or `verify` (default `verify`).
 
 The

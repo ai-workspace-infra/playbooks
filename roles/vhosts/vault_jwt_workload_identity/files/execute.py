@@ -25,7 +25,10 @@ def execute(config, env=None, collector=cluster_identity.collect, remote_type=re
         raise ValueError('isolated SSH agent required')
     stage = 'cluster_identity'
     try:
-        runner = remote_type(config['host'], config['known_hosts'], spec, config['runtime'], config['ssh_user'], env=child_env)
+        remote_options = {}
+        if config['runtime'] == 'wsl-k3s':
+            remote_options = {'wsl_distribution': config['wsl_distribution'], 'wsl_user': config['wsl_user']}
+        runner = remote_type(config['host'], config['known_hosts'], spec, config['runtime'], config['ssh_user'], env=child_env, **remote_options)
         data = collector(config['cluster_uid'], config['node_uid'], config['expected_version'],
                          config['node_name'], spec, run=runner,
                          include_tokens=config['mode'] != 'inspect')

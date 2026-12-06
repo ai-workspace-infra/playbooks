@@ -14,7 +14,7 @@ from cluster_identity import ClusterError
 
 
 class RemoteKubectl:
-    def __init__(self, host, known_hosts, identity, runtime, ssh_user, env=None):
+    def __init__(self, host, known_hosts, identity, runtime, ssh_user, env=None, wsl_distribution=None, wsl_user=None):
         try:
             address = ipaddress.ip_address(host)
         except ValueError:
@@ -24,10 +24,18 @@ class RemoteKubectl:
         path = Path(known_hosts).resolve()
         if not path.is_file() or path.stat().st_size == 0:
             raise ClusterError('provider-attested host keys required')
-        if runtime not in {'k3s', 'kubernetes'}:
+        if runtime not in {'k3s', 'kubernetes', 'wsl-k3s'}:
             raise ClusterError('unsupported Kubernetes runtime')
-        if not isinstance(ssh_user, str) or not re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}', ssh_user):
+        if not isinstance(ssh_user, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]{0,31}', ssh_user):
             raise ClusterError('invalid SSH management user')
+        if runtime == 'wsl-k3s':
+            if not isinstance(wsl_distribution, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,63}', wsl_distribution):
+                raise ClusterError('explicit WSL distribution required')
+            if not isinstance(wsl_user, str) or not re.fullmatch(r'[a-z_][a-z0-9_-]{0,31}', wsl_user):
+                raise ClusterError('explicit WSL management user required')
+        elif wsl_distribution is not None or wsl_user is not None:
+            raise ClusterError('WSL parameters require the WSL runtime')
+        self.wsl_distribution, self.wsl_user = wsl_distribution, wsl_user
         self.host, self.known_hosts, self.identity, self.runtime, self.ssh_user, self.env = str(address), str(path), identity, runtime, ssh_user, env
 
     def __call__(self, *args):
@@ -45,16 +53,22 @@ class RemoteKubectl:
         }
         if tuple(args) not in fixed:
             raise ClusterError('kubectl operation outside identity allowlist')
-        if self.runtime == 'k3s':
+        if self.runtime in {'k3s', 'wsl-k3s'}:
             # K3s keeps its administrator kubeconfig root-only.  A non-root
             # operator must use the host's explicitly granted, non-interactive
             # k3s sudo rule; never widen kubeconfig file permissions or fall
             # back to the operator's unrelated Kubernetes identity.
-            executable = (('sudo', '-n', 'k3s', 'kubectl') if self.ssh_user != 'root'
+            linux_user = self.wsl_user if self.runtime == 'wsl-k3s' else self.ssh_user
+            executable = (('sudo', '-n', 'k3s', 'kubectl') if linux_user != 'root'
                           else ('env', '-u', 'KUBECONFIG', 'k3s', 'kubectl'))
         else:
             executable = ('kubectl',)
-        remote = shlex.join((*executable, *args))
+        if self.runtime == 'wsl-k3s':
+            # All dynamic values have been validated and the operation is
+            # allowlisted; no shell metacharacters or free-form command exist.
+            remote = ' '.join(('wsl.exe', '-d', self.wsl_distribution, '-u', self.wsl_user, '--', *executable, *args))
+        else:
+            remote = shlex.join((*executable, *args))
         command = ['ssh', '-F', '/dev/null', '-o', 'BatchMode=yes',
                    '-o', 'StrictHostKeyChecking=yes', '-o', 'GlobalKnownHostsFile=/dev/null',
                    '-o', 'UserKnownHostsFile=' + self.known_hosts,
