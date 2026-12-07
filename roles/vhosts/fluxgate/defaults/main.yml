@@ -4,7 +4,7 @@ fluxgate_replace_caddy: false
 fluxgate_vhost_enabled: false
 fluxgate_vhost_name: "jp-xconnect"
 fluxgate_vhost_template: "xconnect.conf.j2"
-fluxgate_version: "0.2.1"
+fluxgate_version: "0.2.0"
 fluxgate_release_repo: "ai-workspace-xstream/fluxgate"
 fluxgate_release_tag: "{{ fluxgate_version if (fluxgate_version is match('^v')) else ('v' ~ fluxgate_version) }}"
 fluxgate_release_arch: "{{ 'arm64' if (ansible_architecture | default('x86_64')) in ['aarch64', 'arm64'] else 'amd64' }}"
