@@ -7,6 +7,7 @@ Type=simple
 WorkingDirectory={{ agent_proxy_config_dir }}
 Environment="TELEMETRY_CONFIG_PATH={{ agent_telemetry_config_path }}"
 Environment="DD_TRACE_ENABLED={{ agent_dd_trace_enabled | bool | ternary('true', 'false') }}"
+Environment="DD_REMOTE_CONFIGURATION_ENABLED={{ agent_dd_remote_configuration_enabled | default(false) | bool | ternary('true', 'false') }}"
 {% if agent_dd_trace_agent_url | default('') | trim | length > 0 %}
 Environment="DD_TRACE_AGENT_URL={{ agent_dd_trace_agent_url }}"
 {% else %}
