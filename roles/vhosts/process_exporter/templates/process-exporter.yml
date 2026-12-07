@@ -1,5 +1,10 @@
 {% raw %}
 process_names:
   - name: "{{.Comm}}"
-    cmdline: [".+"]
+    comm:
+      - fluxgate
+      - vector
+  - name: "{{.ExeBase}}"
+    exe:
+      - xconnect-*
 {% endraw %}

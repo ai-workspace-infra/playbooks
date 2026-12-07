@@ -1,110 +1,41 @@
-- name: Ensure process_exporter user exists
-  ansible.builtin.user:
-    name: process_exporter
-    system: true
-    shell: /usr/sbin/nologin
-    create_home: false
+---
+- name: Ensure textfile collector directory exists for xconnect-host-metrics
+  ansible.builtin.file:
+    path: "{{ node_exporter_textfile_dir | default('/var/lib/node_exporter') }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
   when:
     - inventory_hostname in groups.get(group, [inventory_hostname])
     - not ansible_check_mode
 
-- name: Check if process-exporter binary already exists
-  ansible.builtin.stat:
-    path: /usr/local/bin/process-exporter
-  register: process_exporter_bin_check
-  when: inventory_hostname in groups.get(group, [inventory_hostname])
-
-- name: Download process-exporter archive
+- name: Download and verify xconnect-host-metrics single-process binary
   ansible.builtin.get_url:
-    url: >-
-      https://github.com/ncabatoff/process-exporter/releases/download/v{{
-      process_exporter_version | default('0.7.10') }}/process-exporter-{{
-      process_exporter_version | default('0.7.10') }}.linux-{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'amd64' }}.tar.gz
-    dest: /tmp/process-exporter.tar.gz
-    mode: "0644"
+    url: "{{ xconnect_host_metrics_download_url }}"
+    dest: "{{ xconnect_host_metrics_binary_dest | default('/usr/local/bin/xconnect-host-metrics') }}"
+    checksum: "{{ xconnect_host_metrics_checksums[xconnect_host_metrics_version][xconnect_host_metrics_arch] }}"
+    owner: root
+    group: root
+    mode: "0755"
+    timeout: 60
+  register: xconnect_host_metrics_bin_install
   when:
     - inventory_hostname in groups.get(group, [inventory_hostname])
     - not ansible_check_mode
-    - not (process_exporter_bin_check.stat.exists | default(false))
-
-- name: Extract process-exporter
-  ansible.builtin.unarchive:
-    src: /tmp/process-exporter.tar.gz
-    dest: /tmp
-    remote_src: true
-    creates: "/tmp/process-exporter-{{ process_exporter_version | default('0.7.10') }}.linux-{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'amd64' }}"
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - not ansible_check_mode
-    - not (process_exporter_bin_check.stat.exists | default(false))
-
-- name: Install process-exporter binary
-  ansible.builtin.copy:
-    src: "/tmp/process-exporter-{{ process_exporter_version | default('0.7.10') }}.linux-{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'amd64' }}/process-exporter"
-    dest: /usr/local/bin/process-exporter
-    mode: '0755'
-    remote_src: true
-  register: process_exporter_bin_install
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - not ansible_check_mode
-    - not (process_exporter_bin_check.stat.exists | default(false))
   become: true
 
-- name: Remove process-exporter archive
-  ansible.builtin.file:
-    path: /tmp/process-exporter.tar.gz
-    state: absent
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - not ansible_check_mode
-    - not (process_exporter_bin_check.stat.exists | default(false))
-
-- name: Cleanup extracted process-exporter directory
-  ansible.builtin.file:
-    path: "/tmp/process-exporter-{{ process_exporter_version | default('0.7.10') }}.linux-{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'amd64' }}"
-    state: absent
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - not (process_exporter_bin_check.stat.exists | default(false))
-
-- name: Deploy process-exporter config
+- name: Deploy tightened process-exporter allowlist reference config
   ansible.builtin.template:
     src: process-exporter.yml
     dest: /etc/process-exporter.yml
-    owner: process_exporter
-    group: process_exporter
-    mode: '0644'
+    owner: root
+    group: root
+    mode: "0644"
   register: process_exporter_config_template
   when: inventory_hostname in groups.get(group, [inventory_hostname])
 
-- name: Check whether node-exporter is available for combined metrics service
-  ansible.builtin.stat:
-    path: "{{ item }}"
-  loop:
-    - /opt/metrics-agent/node_exporter
-    - /usr/local/bin/xconnect-node-exporter
-    - /usr/local/bin/node_exporter
-  register: process_exporter_node_candidates
-  when: inventory_hostname in groups.get(group, [inventory_hostname])
-
-- name: Resolve effective node-exporter binary and textfile dir
-  ansible.builtin.set_fact:
-    process_exporter_node_bin_effective: >-
-      {{ (process_exporter_node_candidates.results | default([])
-          | selectattr('stat.exists', 'defined')
-          | selectattr('stat.exists', 'equalto', true)
-          | map(attribute='item') | list | first) | default('', true) }}
-    process_exporter_textfile_dir_effective: >-
-      {{ '/var/lib/xconnect-node-exporter'
-         if ((process_exporter_node_candidates.results | default([])
-              | selectattr('stat.exists', 'defined')
-              | selectattr('stat.exists', 'equalto', true)
-              | map(attribute='item') | list | first | default('')) == '/usr/local/bin/xconnect-node-exporter')
-         else '/var/lib/node_exporter' }}
-  when: inventory_hostname in groups.get(group, [inventory_hostname])
-
-- name: Check whether split metrics service files exist
+- name: Check whether legacy split metrics service files exist
   ansible.builtin.stat:
     path: "/etc/systemd/system/{{ item }}"
   loop:
@@ -112,48 +43,9 @@
     - xconnect-node-exporter.service
     - process-exporter.service
   register: process_exporter_split_units
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - (process_exporter_node_bin_effective | default('') | length > 0)
+  when: inventory_hostname in groups.get(group, [inventory_hostname])
 
-- name: Create process-exporter service
-  ansible.builtin.template:
-    src: process-exporter.service
-    dest: /etc/systemd/system/process-exporter.service
-    owner: root
-    group: root
-    mode: '0644'
-  register: process_exporter_unit_template
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - not (process_exporter_node_bin_effective | default('') | length > 0)
-
-- name: Install combined metrics supervisor
-  ansible.builtin.copy:
-    src: metrics-supervisor.py
-    dest: /usr/local/bin/metrics-supervisor.py
-    owner: root
-    group: root
-    mode: "0755"
-  register: combined_metrics_supervisor_copy
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - (process_exporter_node_bin_effective | default('') | length > 0)
-    - not ansible_check_mode
-
-- name: Install combined metrics service
-  ansible.builtin.template:
-    src: metrics.service
-    dest: /etc/systemd/system/xconnect-host-metrics.service
-    owner: root
-    group: root
-    mode: "0644"
-  register: combined_metrics_unit_template
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - (process_exporter_node_bin_effective | default('') | length > 0)
-
-- name: Stop split metrics services after consolidation
+- name: Stop and disable legacy split metrics services
   ansible.builtin.systemd:
     name: "{{ item.item }}"
     enabled: false
@@ -164,51 +56,46 @@
     label: "{{ item.item | default('') }}"
   when:
     - inventory_hostname in groups.get(group, [inventory_hostname])
-    - (process_exporter_node_bin_effective | default('') | length > 0)
+    - not ansible_check_mode
     - item.stat is defined and item.stat.exists
   failed_when: false
 
-- name: Remove split metrics service files
+- name: Remove legacy split metrics service files and retired supervisor artifacts
   ansible.builtin.file:
-    path: "/etc/systemd/system/{{ item }}"
+    path: "{{ item }}"
     state: absent
   loop:
-    - node-exporter.service
-    - xconnect-node-exporter.service
-    - process-exporter.service
+    - /etc/systemd/system/node-exporter.service
+    - /etc/systemd/system/xconnect-node-exporter.service
+    - /etc/systemd/system/process-exporter.service
+    - /usr/local/bin/metrics-supervisor.py
+    - /opt/metrics-agent/node_exporter
+    - /usr/local/bin/process-exporter
   when:
     - inventory_hostname in groups.get(group, [inventory_hostname])
-    - (process_exporter_node_bin_effective | default('') | length > 0)
+    - not ansible_check_mode
 
-- name: Enable and start combined metrics service
+- name: Install unified xconnect-host-metrics systemd service
+  ansible.builtin.template:
+    src: metrics.service
+    dest: /etc/systemd/system/xconnect-host-metrics.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: combined_metrics_unit_template
+  when: inventory_hostname in groups.get(group, [inventory_hostname])
+
+- name: Enable and start single-process xconnect-host-metrics service
   ansible.builtin.systemd:
     name: xconnect-host-metrics
     enabled: true
     state: >-
       {{ 'restarted'
-         if ((process_exporter_config_template.changed | default(false))
-             or (combined_metrics_supervisor_copy.changed | default(false))
+         if ((xconnect_host_metrics_bin_install.changed | default(false))
              or (combined_metrics_unit_template.changed | default(false))
-             or (process_exporter_bin_install.changed | default(false)))
+             or (process_exporter_config_template.changed | default(false)))
          else 'started' }}
     daemon_reload: "{{ combined_metrics_unit_template.changed | default(false) }}"
   when:
     - inventory_hostname in groups.get(group, [inventory_hostname])
-    - (process_exporter_node_bin_effective | default('') | length > 0)
     - not ansible_check_mode
-
-- name: Enable and start process-exporter
-  ansible.builtin.systemd:
-    name: process-exporter
-    enabled: true
-    state: >-
-      {{ 'restarted'
-         if ((process_exporter_config_template.changed | default(false))
-             or (process_exporter_unit_template.changed | default(false))
-             or (process_exporter_bin_install.changed | default(false)))
-         else 'started' }}
-    daemon_reload: "{{ process_exporter_unit_template.changed | default(false) }}"
-  when:
-    - inventory_hostname in groups.get(group, [inventory_hostname])
-    - not ansible_check_mode
-    - not (process_exporter_node_bin_effective | default('') | length > 0)

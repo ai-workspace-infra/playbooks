@@ -18,20 +18,36 @@ class EdgeProcessExporterContractTest(unittest.TestCase):
         defaults = yaml.safe_load(defaults_file.read_text())
         self.assertEqual(defaults.get("group"), "all")
         self.assertEqual(defaults.get("process_exporter_port"), 9256)
-        self.assertEqual(defaults.get("process_exporter_version"), "0.7.10")
+        self.assertEqual(defaults.get("xconnect_host_metrics_version"), "0.1.0")
+        self.assertEqual(defaults.get("process_exporter_poll_interval"), "15s")
+        self.assertEqual(defaults.get("process_exporter_allowlist"), "xconnect-*,fluxgate,vector")
+        self.assertFalse((role_dir / "files/metrics-supervisor.py").exists())
 
         tasks = yaml.safe_load((role_dir / "tasks/main.yml").read_text())
-        candidate_task = next(
-            t for t in tasks if t.get("name") == "Check whether node-exporter is available for combined metrics service"
+        download_task = next(
+            t for t in tasks if t.get("name") == "Download and verify xconnect-host-metrics single-process binary"
         )
-        self.assertIn("/opt/metrics-agent/node_exporter", candidate_task["loop"])
-        self.assertIn("/usr/local/bin/xconnect-node-exporter", candidate_task["loop"])
-        self.assertIn("/usr/local/bin/node_exporter", candidate_task["loop"])
+        self.assertIn("xconnect_host_metrics_download_url", download_task["ansible.builtin.get_url"]["url"])
+        cleanup_task = next(
+            t for t in tasks if t.get("name") == "Remove legacy split metrics service files and retired supervisor artifacts"
+        )
+        self.assertIn("/usr/local/bin/metrics-supervisor.py", cleanup_task["loop"])
+        self.assertIn("/opt/metrics-agent/node_exporter", cleanup_task["loop"])
+        self.assertIn("/usr/local/bin/process-exporter", cleanup_task["loop"])
 
         metrics_unit = (role_dir / "templates/metrics.service").read_text()
-        self.assertIn("metrics-supervisor.py", metrics_unit)
-        self.assertIn("127.0.0.1:9100", metrics_unit)
+        self.assertNotIn("metrics-supervisor.py", metrics_unit)
+        self.assertIn("/usr/local/bin/xconnect-host-metrics", metrics_unit)
+        self.assertIn("--node.listen-address=", metrics_unit)
+        self.assertIn("--process.poll-interval=", metrics_unit)
+        self.assertIn("--process.allowlist=", metrics_unit)
         self.assertIn("{{ process_exporter_port | default('9256') }}", metrics_unit)
+
+        proc_yml = (role_dir / "templates/process-exporter.yml").read_text()
+        self.assertNotIn('cmdline: [".+"]', proc_yml)
+        self.assertIn("fluxgate", proc_yml)
+        self.assertIn("vector", proc_yml)
+        self.assertIn("xconnect-*", proc_yml)
 
     def test_vpn_overlay_observability_process_metrics(self):
         role_dir = ROOT / "roles/vhosts/vpn-overlay/observability"

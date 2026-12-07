@@ -1,12 +1,27 @@
 ---
-process_exporter_version: '0.7.10'
+xconnect_host_metrics_enabled: true
+xconnect_host_metrics_version: "0.1.0"
+xconnect_host_metrics_release_repo: "ai-workspace-infra/artifacts"
+xconnect_host_metrics_release_tag: "xconnect-host-metrics-v{{ xconnect_host_metrics_version }}"
+xconnect_host_metrics_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'amd64' }}"
+xconnect_host_metrics_download_url: "https://github.com/{{ xconnect_host_metrics_release_repo }}/releases/download/{{ xconnect_host_metrics_release_tag }}/xconnect-host-metrics-linux-{{ xconnect_host_metrics_arch }}"
+xconnect_host_metrics_checksums:
+  "0.1.0":
+    amd64: "sha256:e8c445c3b19b8091f6f923cc24bd142b873dce815c223076e37f15ee2638b7c0"
+    arm64: "sha256:1ce6003c1f7b19359d2cc4b9d2e35a0418fb9d0cbb41d40cae0a5e6bf8841243"
+xconnect_host_metrics_binary_dest: "/usr/local/bin/xconnect-host-metrics"
+
 group: all
+node_exporter_listen_addr: "127.0.0.1:9100"
+node_exporter_textfile_dir: "/var/lib/node_exporter"
 process_exporter_port: 9256
-process_exporter_bind_addr: 127.0.0.1
+process_exporter_bind_addr: "127.0.0.1"
+process_exporter_poll_interval: "15s"
+process_exporter_allowlist: "xconnect-*,fluxgate,vector"
 
 # 在整套 fleet 上恒为 success=0 的 node_exporter collector。它们每次抓取都要遍历
-# /proc 与 /sys, 却不产出任何可用序列。由 xconnect-host-metrics 的
-# metrics-supervisor.py 渲染成 --no-collector.<name>。
+# /proc 与 /sys, 却不产出任何可用序列。由单进程 Go xconnect-host-metrics
+# 通过 --node.no-collectors 显式禁用。
 # 复现: curl -s 127.0.0.1:9100/metrics | grep 'node_scrape_collector_success.*} 0'
 node_exporter_disabled_collectors:
   - bonding

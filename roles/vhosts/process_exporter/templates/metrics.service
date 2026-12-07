@@ -1,21 +1,18 @@
 [Unit]
-Description=XConnect host metrics (node and process exporters)
+Description=XConnect host metrics (single-process node and process exporters)
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/local/bin/metrics-supervisor.py \
-  --node-binary {{ process_exporter_node_bin_effective | default('/opt/metrics-agent/node_exporter') }} \
-  --node-user nobody \
-  --node-listen 127.0.0.1:9100 \
-  --textfile-dir {{ process_exporter_textfile_dir_effective | default('/var/lib/node_exporter') }} \
-  --node-no-collectors {{ node_exporter_disabled_collectors | default(['bonding', 'conntrack', 'fibrechannel', 'infiniband', 'ipvs', 'mdadm', 'nfs', 'nfsd', 'tapestats', 'watchdog', 'zfs']) | join(',') }} \
-  --process-binary /usr/local/bin/process-exporter \
-  --process-user process_exporter \
-  --process-config /etc/process-exporter.yml \
-  --process-listen {{ process_exporter_bind_addr | default('127.0.0.1') }}:{{ process_exporter_port | default('9256') }}
+ExecStart={{ xconnect_host_metrics_binary_dest | default('/usr/local/bin/xconnect-host-metrics') }} \
+  --node.listen-address={{ node_exporter_listen_addr | default('127.0.0.1:9100') }} \
+  --collector.textfile.directory={{ node_exporter_textfile_dir | default('/var/lib/node_exporter') }} \
+  --node.no-collectors={{ node_exporter_disabled_collectors | default(['bonding', 'conntrack', 'fibrechannel', 'infiniband', 'ipvs', 'mdadm', 'nfs', 'nfsd', 'tapestats', 'watchdog', 'zfs']) | join(',') }} \
+  --process.listen-address={{ process_exporter_bind_addr | default('127.0.0.1') }}:{{ process_exporter_port | default('9256') }} \
+  --process.poll-interval={{ process_exporter_poll_interval | default('15s') }} \
+  --process.allowlist={{ process_exporter_allowlist | default('xconnect-*,fluxgate,vector') }}
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes
