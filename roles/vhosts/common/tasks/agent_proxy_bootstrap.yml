@@ -91,6 +91,11 @@
       - common_agent_proxy_identity.results[1].stdout | trim == common_agent_proxy_hostname
       - common_agent_proxy_hostname in common_agent_proxy_identity.results[2].stdout.split()
 
+- name: Common | stop and disable non-core background services on edge nodes
+  ansible.builtin.include_tasks: disable_non_core_services.yml
+  when:
+    - common_disable_non_core_services_enabled | default(true) | bool
+
 - name: Common | retain verified local Agent Proxy bootstrap evidence
   ansible.builtin.set_fact:
     common_agent_proxy_bootstrap_evidence:

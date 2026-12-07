@@ -43,7 +43,8 @@ journald_log_rotation:          # 启用 journald 日志管理
 
 # Non-core background daemons disabled on edge/proxy hosts to preserve RAM/CPU.
 # sshd already enforces key-only auth (PasswordAuthentication no), so fail2ban
-# is disabled by default alongside unattended-upgrades, apt timers, auditd, polkit.
+# is disabled by default alongside unattended-upgrades, apt timers, auditd, polkit,
+# redundant GCP Ops Agent units (Vector + host metrics cover telemetry), and exim4.
 common_fail2ban_enabled: false
 common_disable_non_core_services_enabled: true
 common_non_core_services_disabled:
@@ -53,6 +54,11 @@ common_non_core_services_disabled:
   - fail2ban.service
   - auditd.service
   - polkit.service
+  - google-cloud-ops-agent.service
+  - google-cloud-ops-agent-fluent-bit.service
+  - google-cloud-ops-agent-opentelemetry-collector.service
+  - exim4.service
+  - exim4-base.timer
 
 # 总开关
 enable_common: true
