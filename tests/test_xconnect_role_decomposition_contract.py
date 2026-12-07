@@ -59,10 +59,10 @@ class XConnectRoleDecompositionContractTest(unittest.TestCase):
         self.assertNotIn("install_xray.yml", deploy_text)
         self.assertNotIn("agent-base-config.yaml.j2", deploy_text)
         self.assertNotIn("/api/agent-server/v1/status", deploy_text)
-        self.assertIn("service': 'xconnect-proxy'", deploy_text)
-        self.assertIn("billing_scope': 'proxy'", deploy_text)
-        self.assertIn("proxy-xhttp-in", deploy_text)
-        self.assertIn("proxy-tcp-in", deploy_text)
+        self.assertIn("xconnect-proxy-xray", deploy_text)
+        self.assertIn("xray.proxy.template.json.j2", deploy_text)
+        self.assertIn("xray-exporter-xhttp.service", deploy_text)
+        self.assertIn("xray-exporter-tcp.service", deploy_text)
 
     def test_xconnect_edge_agent_is_pure_control_plane_without_include_role(self) -> None:
         main_text = (VHOSTS / "xconnect-edge-agent/tasks/main.yml").read_text()

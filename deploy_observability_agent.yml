@@ -41,8 +41,33 @@
         (xray_exporter_snapshot_features_enabled | bool) or
         (xray_exporter_vector_snapshot_url | trim | length > 0)
 
-  roles:
-    - vhosts/xray-exporter
+  tasks:
+    - name: Stop and disable legacy standalone xray-exporter units in unified mode
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: false
+        state: stopped
+      loop:
+        - xray-exporter-xhttp.service
+        - xray-exporter-tcp.service
+        - xray-exporter-bin.service
+      failed_when: false
+      when: xray_merged_mode | default(true) | bool
+
+    - name: Remove legacy standalone xray-exporter unit files in unified mode
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}"
+        state: absent
+      loop:
+        - xray-exporter-xhttp.service
+        - xray-exporter-tcp.service
+        - xray-exporter-bin.service
+      when: xray_merged_mode | default(true) | bool
+
+    - name: Include legacy standalone xray-exporter role only when explicitly requested
+      ansible.builtin.include_role:
+        name: vhosts/xray-exporter
+      when: not (xray_merged_mode | default(true) | bool)
 
 - name: Setup observability agent
   # Keep the default broad for fleet collection, while allowing a focused

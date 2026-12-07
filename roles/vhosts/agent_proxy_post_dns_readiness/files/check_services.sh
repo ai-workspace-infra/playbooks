@@ -8,9 +8,10 @@ poll_seconds="${AGENT_PROXY_READY_POLL_SECONDS:-${2:-5}}"
   exit 2
 }
 
-read -r -a files <<< "${AGENT_PROXY_RUNTIME_CONFIG_FILES:-/usr/local/etc/xray/config.json /usr/local/etc/xray/tcp-config.json}"
+read -r -a files <<< "${AGENT_PROXY_RUNTIME_CONFIG_FILES:-/usr/local/etc/xray/config.json}"
 [[ "${#files[@]}" -gt 0 ]] || { echo 'No Agent Proxy runtime config paths were supplied.' >&2; exit 2; }
-services=(caddy xconnect-edge-agent xray xray-tcp xray-exporter-xhttp xray-exporter-tcp)
+ingress_service="${AGENT_PROXY_INGRESS_SERVICE:-fluxgate}"
+services=("$ingress_service" xconnect-edge-agent xconnect-proxy-xray)
 for file in "${files[@]}"; do
   [[ -s "${file}" ]] || { echo "runtime_config=${file} state=missing-or-empty" >&2; exit 1; }
 done

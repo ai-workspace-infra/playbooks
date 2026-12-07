@@ -272,9 +272,7 @@
   ansible.builtin.wait_for:
     path: "{{ item }}"
     timeout: 60
-  loop:
-    - "{{ xray_config_path }}"
-    - "{{ xray_tcp_config_path }}"
+  loop: "{{ [xray_config_path] if (xray_merged_mode | default(true) | bool) else [xray_config_path, xray_tcp_config_path] }}"
   when:
     - xray_enabled | bool
     - agent_proxy_wait_for_runtime_config | bool
@@ -284,9 +282,7 @@
   environment:
     XRAY_LOCATION_ASSET: "/usr/local/share/xray/"
   changed_when: false
-  loop:
-    - "{{ xray_config_path }}"
-    - "{{ xray_tcp_config_path }}"
+  loop: "{{ [xray_config_path] if (xray_merged_mode | default(true) | bool) else [xray_config_path, xray_tcp_config_path] }}"
   when:
     - xray_enabled | bool
     - agent_proxy_wait_for_runtime_config | bool
@@ -297,7 +293,7 @@
     enabled: true
     state: started
     daemon_reload: true
-  loop: "{{ [(xray_proxy_service_name | default('xconnect-proxy-xray')) ~ '.service'] if (xray_merged_mode | default(false) | bool) else ['xray.service', 'xray-tcp.service'] }}"
+  loop: "{{ [(xray_proxy_service_name | default('xconnect-proxy-xray')) ~ '.service'] if (xray_merged_mode | default(true) | bool) else ['xray.service', 'xray-tcp.service'] }}"
   when:
     - xray_enabled | bool
     - agent_proxy_wait_for_runtime_config | bool

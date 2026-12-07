@@ -31,6 +31,6 @@ export SYSTEMCTL_CALLS="${tmp}/systemctl-calls"
 export AGENT_PROXY_RUNTIME_CONFIG_FILES="${tmp}/configs/config.json ${tmp}/configs/tcp-config.json"
 bash "${repo}/roles/vhosts/agent_proxy_post_dns_readiness/files/check_services.sh" 1 0
 grep -Fq 'ansible.builtin.systemd_service:' "${repo}/roles/vhosts/agent_proxy_post_dns_readiness/tasks/main.yml"
-grep -Fq 'xray.service' "${repo}/roles/vhosts/agent_proxy_post_dns_readiness/tasks/main.yml"
-grep -Fq 'xray-tcp.service' "${repo}/roles/vhosts/agent_proxy_post_dns_readiness/tasks/main.yml"
+grep -Fq 'xconnect-proxy-xray' "${repo}/roles/vhosts/agent_proxy_post_dns_readiness/tasks/main.yml"
+grep -Fq 'xconnect-proxy-xray' "${repo}/roles/vhosts/agent_proxy_post_dns_readiness/files/check_services.sh"
 echo 'post-deploy-readiness-script-tests: PASS'

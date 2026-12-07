@@ -16,7 +16,7 @@ xconnect_proxy_ingress_fragment_enabled: false
 xconnect_proxy_ingress_fragment_mode: "{{ 'caddy-vhosts' if (agent_proxy_engine | default('fluxgate')) == 'caddy' else 'conf-d' }}"
 xconnect_proxy_ingress_vhost_name: "{{ xconnect_proxy_domain }}"
 xconnect_proxy_network_baseline_enabled: true
-xconnect_proxy_exporter_enabled: true
+xconnect_proxy_exporter_enabled: false
 
 agent_proxy_domains: "{{ [xconnect_proxy_domain] if xconnect_proxy_domain else [] }}"
 agent_proxy_caddy_config_dir: "{{ caddy_config_dir | default('/etc/caddy', true) }}"
@@ -30,8 +30,8 @@ xconnect_gateway_caddy_path: /xconnect
 xconnect_gateway_caddy_socket: /run/xconnect-gateway/xray.sock
 
 xray_enabled: true
-xray_merged_mode: false
-xray_proxy_service_name: "{{ 'xconnect-proxy-xray' if (xray_merged_mode | default(false) | bool) else 'xray' }}"
+xray_merged_mode: true
+xray_proxy_service_name: "{{ 'xconnect-proxy-xray' if (xray_merged_mode | default(true) | bool) else 'xray' }}"
 xray_binary_path: "/usr/local/bin/xray"
 xray_uuid: "00000000-0000-0000-0000-000000000000"
 xray_config_path: "/usr/local/etc/xray/config.json"

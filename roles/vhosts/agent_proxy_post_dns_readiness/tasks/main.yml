@@ -17,8 +17,7 @@
     name: "{{ item }}"
     state: started
   loop:
-    - xray.service
-    - xray-tcp.service
+    - "{{ (xray_proxy_service_name | default('xconnect-proxy-xray')) ~ '.service' }}"
 
 - name: Verify Agent Proxy readiness after Xray convergence
   ansible.builtin.script:

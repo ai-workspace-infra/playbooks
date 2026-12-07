@@ -1,6 +1,7 @@
 ---
 # Pure Xray-core binary and routing asset installer (L0 foundation role).
-# Reads legacy xray_* variables as defaults for backward compatibility.
+# Defaults to the unified embedded Xray-core + in-memory Exporter binary
+# (ai-workspace-xstream/xray-exporter) used by xconnect-proxy-xray.service.
 
 xray_core_enabled: "{{ xray_enabled | default(true) }}"
 xray_core_version: "{{ xray_version | default('v26.3.27') }}"
@@ -8,7 +9,20 @@ xray_core_binary_path: "{{ xray_binary_path | default('/usr/local/bin/xray') }}"
 xray_core_asset_dir: "/usr/local/share/xray"
 xray_core_cache_dir: "/var/cache/xray-core"
 
-# Xray uses arm64-v8a for ARM64 and 64 for x86-64.
+# Embedded Xray-core + Exporter release (provides `xray run -listen ... -user-traffic-metrics ...`)
+xray_core_embedded_exporter_enabled: true
+xray_core_embedded_exporter_repo: "ai-workspace-xstream/xray-exporter"
+xray_core_embedded_exporter_version: "v26.10.10-embedded.1"
+xray_core_embedded_exporter_arch: >-
+  {{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'amd64' }}
+xray_core_embedded_exporter_sha256: >-
+  {{ 'sha256:adfc183eed77e6825107ee5e35b34465c9d30747c3a5e80e7dd958de2368a27a'
+     if xray_core_embedded_exporter_arch == 'arm64'
+     else 'sha256:dcbda3f90bdda0fbc450650db917dc6785fb0e9e7d208cb58d0b3e2214773a1d' }}
+xray_core_embedded_exporter_url: >-
+  https://github.com/{{ xray_core_embedded_exporter_repo }}/releases/download/{{ xray_core_embedded_exporter_version }}/xray-exporter-linux-{{ xray_core_embedded_exporter_arch }}
+
+# Xray uses arm64-v8a for ARM64 and 64 for x86-64 (used for geoip.dat/geosite.dat assets, or fallback binary).
 xray_core_release_asset_arch: >-
   {{ xray_release_asset_arch | default('arm64-v8a' if ansible_architecture in ['aarch64', 'arm64'] else '64') }}
 xray_core_release_sha256: >-

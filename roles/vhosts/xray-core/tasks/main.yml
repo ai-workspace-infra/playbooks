@@ -1,4 +1,12 @@
 ---
+- name: Resolve target Xray binary version marker
+  ansible.builtin.set_fact:
+    xray_core_target_version_marker: >-
+      {{ xray_core_embedded_exporter_version
+         if (xray_core_embedded_exporter_enabled | default(true) | bool)
+         else xray_core_version }}
+  when: xray_core_enabled | bool
+
 - name: Check installed Xray version
   ansible.builtin.command: "{{ xray_core_binary_path }} version"
   register: xray_core_version_check
@@ -6,11 +14,29 @@
   failed_when: false
   when: xray_core_enabled | bool
 
+- name: Check installed Xray routing assets
+  ansible.builtin.stat:
+    path: "{{ xray_core_asset_dir }}/{{ item }}"
+  loop:
+    - geoip.dat
+    - geosite.dat
+  register: xray_core_assets_stat
+  when: xray_core_enabled | bool
+
+- name: Determine whether Xray binary or routing assets need installation
+  ansible.builtin.set_fact:
+    xray_core_needs_binary_install: >-
+      {{ (xray_core_version_check.rc | default(1) != 0) or
+         (xray_core_target_version_marker not in (xray_core_version_check.stdout | default(''))) }}
+    xray_core_needs_assets_install: >-
+      {{ (xray_core_assets_stat.results | map(attribute='stat.exists') | min | default(false)) == false }}
+  when: xray_core_enabled | bool
+
 - name: Explain unsupported Xray executable before replacement
   ansible.builtin.debug:
     msg: >-
       Installed Xray cannot execute on {{ ansible_architecture }}; it will be
-      replaced with Xray-linux-{{ xray_core_release_asset_arch }}.zip.
+      replaced with {{ xray_core_target_version_marker }}.
   when:
     - xray_core_enabled | bool
     - xray_core_version_check.rc != 0
@@ -25,7 +51,7 @@
     mode: "0755"
   when:
     - xray_core_enabled | bool
-    - xray_core_version not in (xray_core_version_check.stdout | default(''))
+    - (xray_core_needs_binary_install | bool) or (xray_core_needs_assets_install | bool)
 
 - name: Ensure Xray archive extraction prerequisites are installed
   ansible.builtin.apt:
@@ -34,9 +60,9 @@
     update_cache: true
   when:
     - xray_core_enabled | bool
-    - xray_core_version not in (xray_core_version_check.stdout | default(''))
+    - (xray_core_needs_assets_install | bool) or (not (xray_core_embedded_exporter_enabled | default(true) | bool) and (xray_core_needs_binary_install | bool))
 
-- name: Download pinned Xray release
+- name: Download pinned Xray routing asset archive
   ansible.builtin.get_url:
     url: "{{ xray_core_release_url }}"
     dest: "{{ xray_core_release_archive_path }}"
@@ -51,7 +77,7 @@
   delay: 5
   when:
     - xray_core_enabled | bool
-    - xray_core_version not in (xray_core_version_check.stdout | default(''))
+    - (xray_core_needs_assets_install | bool) or (not (xray_core_embedded_exporter_enabled | default(true) | bool) and (xray_core_needs_binary_install | bool))
 
 - name: Create temporary Xray extraction directory
   ansible.builtin.file:
@@ -62,18 +88,50 @@
     mode: "0755"
   when:
     - xray_core_enabled | bool
-    - xray_core_version not in (xray_core_version_check.stdout | default(''))
+    - (xray_core_needs_assets_install | bool) or (not (xray_core_embedded_exporter_enabled | default(true) | bool) and (xray_core_needs_binary_install | bool))
 
-- name: Extract pinned Xray release
+- name: Extract pinned Xray routing asset archive
   ansible.builtin.unarchive:
     src: "{{ xray_core_release_archive_path }}"
     dest: "{{ xray_core_cache_dir }}/xray-{{ xray_core_version }}"
     remote_src: true
   when:
     - xray_core_enabled | bool
-    - xray_core_version not in (xray_core_version_check.stdout | default(''))
+    - (xray_core_needs_assets_install | bool) or (not (xray_core_embedded_exporter_enabled | default(true) | bool) and (xray_core_needs_binary_install | bool))
 
-- name: Install pinned Xray binary atomically
+- name: Download unified embedded Xray + Exporter binary
+  ansible.builtin.get_url:
+    url: "{{ xray_core_embedded_exporter_url }}"
+    dest: "{{ xray_core_cache_dir }}/xray-{{ xray_core_embedded_exporter_version }}"
+    checksum: "{{ xray_core_embedded_exporter_sha256 }}"
+    owner: root
+    group: root
+    mode: "0755"
+    timeout: 120
+  register: xray_core_embedded_download
+  until: xray_core_embedded_download is succeeded
+  retries: 3
+  delay: 5
+  when:
+    - xray_core_enabled | bool
+    - xray_core_embedded_exporter_enabled | default(true) | bool
+    - xray_core_needs_binary_install | bool
+
+- name: Install unified embedded Xray + Exporter binary atomically
+  ansible.builtin.copy:
+    src: "{{ xray_core_cache_dir }}/xray-{{ xray_core_embedded_exporter_version }}"
+    dest: "{{ xray_core_binary_path }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Notify xray-core binary changed
+  when:
+    - xray_core_enabled | bool
+    - xray_core_embedded_exporter_enabled | default(true) | bool
+    - xray_core_needs_binary_install | bool
+
+- name: Install standalone Xray binary atomically when embedded mode is disabled
   ansible.builtin.copy:
     src: "{{ xray_core_cache_dir }}/xray-{{ xray_core_version }}/xray"
     dest: "{{ xray_core_binary_path }}"
@@ -84,7 +142,8 @@
   notify: Notify xray-core binary changed
   when:
     - xray_core_enabled | bool
-    - xray_core_version not in (xray_core_version_check.stdout | default(''))
+    - not (xray_core_embedded_exporter_enabled | default(true) | bool)
+    - xray_core_needs_binary_install | bool
 
 - name: Validate installed Xray executable for the target architecture
   ansible.builtin.command: "{{ xray_core_binary_path }} version"
@@ -92,7 +151,7 @@
   changed_when: false
   failed_when:
     - xray_core_installed_version_check.rc != 0
-    - xray_core_version not in (xray_core_installed_version_check.stdout | default(''))
+    - xray_core_target_version_marker not in (xray_core_installed_version_check.stdout | default(''))
   when: xray_core_enabled | bool
 
 - name: Ensure Xray asset directory exists
@@ -117,4 +176,4 @@
     - geosite.dat
   when:
     - xray_core_enabled | bool
-    - xray_core_version not in (xray_core_version_check.stdout | default(''))
+    - xray_core_needs_assets_install | bool

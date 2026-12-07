@@ -7,7 +7,7 @@
     }
 
     handle_path /xray-exporter/tcp/* {
-        reverse_proxy {{ fluxgate_exporter_xhttp_upstream if (xray_merged_mode | default(false) | bool) else fluxgate_exporter_tcp_upstream }}
+        reverse_proxy {{ fluxgate_exporter_xhttp_upstream if (xray_merged_mode | default(true) | bool) else fluxgate_exporter_tcp_upstream }}
     }
 
     @xhttp {

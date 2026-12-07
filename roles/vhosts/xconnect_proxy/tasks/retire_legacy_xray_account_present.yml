@@ -8,7 +8,7 @@
 
 - name: Read the active Xray service account
   ansible.builtin.command:
-    argv: [systemctl, show, xray.service, --property=User, --value]
+    argv: [systemctl, show, {{ xray_proxy_service_name | default('xconnect-proxy-xray') }}.service, --property=User, --value]
   register: xray_active_service_user
   changed_when: false
 
@@ -20,7 +20,7 @@
 
 - name: Read the active Xray service group
   ansible.builtin.command:
-    argv: [systemctl, show, xray.service, --property=Group, --value]
+    argv: [systemctl, show, {{ xray_proxy_service_name | default('xconnect-proxy-xray') }}.service, --property=Group, --value]
   register: xray_active_service_group
   changed_when: false
 
@@ -32,7 +32,7 @@
 
 - name: Read Xray service state after handler completion
   ansible.builtin.command:
-    argv: [systemctl, is-active, xray.service]
+    argv: [systemctl, is-active, {{ xray_proxy_service_name | default('xconnect-proxy-xray') }}.service]
   register: xray_active_service_state
   changed_when: false
 

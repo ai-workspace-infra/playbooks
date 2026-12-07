@@ -129,8 +129,14 @@ class FluxgateVhostsContractTest(unittest.TestCase):
         self.assertIn("ExecReload=/bin/kill -HUP $MAINPID", xray_unit)
 
         proxy_defaults = (ROOT / "roles/vhosts/xconnect_proxy/defaults/main.yml").read_text()
+        self.assertIn("xray_merged_mode: true", proxy_defaults)
+        self.assertIn("xconnect_proxy_exporter_enabled: false", proxy_defaults)
         self.assertIn("xray_proxy_service_name:", proxy_defaults)
         self.assertIn("xconnect-proxy-xray", proxy_defaults)
+
+        xray_core_defaults = (ROOT / "roles/vhosts/xray-core/defaults/main.yml").read_text()
+        self.assertIn("xray_core_embedded_exporter_enabled: true", xray_core_defaults)
+        self.assertIn("ai-workspace-xstream/xray-exporter", xray_core_defaults)
 
         agent_profile = (ROOT / "roles/vhosts/xconnect-edge-agent/templates/agent-proxy-profile.yaml.j2").read_text()
         self.assertIn("xray.proxy.template.json", agent_profile)

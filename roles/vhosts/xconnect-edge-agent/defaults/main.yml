@@ -88,6 +88,8 @@ agent_billing_reconcile_interval: "5m"
 
 # Runtime paths consumed by agent xray sync target config
 xray_enabled: true
+xray_merged_mode: true
+xray_proxy_service_name: "{{ 'xconnect-proxy-xray' if (xray_merged_mode | default(true) | bool) else 'xray' }}"
 xray_sync_interval: "5m"
 xray_binary_path: "/usr/local/bin/xray"
 xray_config_path: "/usr/local/etc/xray/config.json"

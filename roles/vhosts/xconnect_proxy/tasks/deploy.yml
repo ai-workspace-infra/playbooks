@@ -182,6 +182,17 @@
   tags:
     - xray-runtime-config
 
+- name: Ensure embedded Xray snapshot store directory exists
+  ansible.builtin.file:
+    path: "{{ xray_exporter_snapshot_store_dir | default('/var/lib/xray-exporter') }}"
+    state: directory
+    owner: "{{ xray_xhttp_service_user }}"
+    group: "{{ xray_xhttp_service_group }}"
+    mode: "0750"
+  when:
+    - xray_enabled | bool
+    - xray_merged_mode | default(true) | bool
+
 - name: Deploy Xray systemd services
   ansible.builtin.template:
     src: "{{ item.src }}"
@@ -190,16 +201,16 @@
     group: root
     mode: "0644"
   loop:
-    - { src: xray.service.j2, unit: "{{ (xray_proxy_service_name | default('xconnect-proxy-xray' if (xray_merged_mode | default(false) | bool) else 'xray')) ~ '.service' }}" }
+    - { src: xray.service.j2, unit: "{{ (xray_proxy_service_name | default('xconnect-proxy-xray' if (xray_merged_mode | default(true) | bool) else 'xray')) ~ '.service' }}" }
     - { src: xray-tcp.service.j2, unit: xray-tcp.service }
   when:
     - xray_enabled | bool
-    - item.unit != 'xray-tcp.service' or not (xray_merged_mode | default(false) | bool)
+    - item.unit != 'xray-tcp.service' or not (xray_merged_mode | default(true) | bool)
   notify: Restart Xray services
   tags:
     - xray-runtime-config
 
-- name: Stop and disable legacy split Xray services in merged mode
+- name: Stop and disable legacy split Xray and standalone exporter services in merged mode
   ansible.builtin.systemd:
     name: "{{ item }}"
     enabled: false
@@ -208,10 +219,46 @@
   loop:
     - xray.service
     - xray-tcp.service
+    - xray-exporter-xhttp.service
+    - xray-exporter-tcp.service
+    - xray-exporter-bin.service
   failed_when: false
   when:
     - xray_enabled | bool
-    - xray_merged_mode | default(false) | bool
+    - xray_merged_mode | default(true) | bool
+  tags:
+    - xray-runtime-config
+
+- name: Remove legacy split Xray and standalone exporter unit files in merged mode
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}"
+    state: absent
+  loop:
+    - xray.service
+    - xray-tcp.service
+    - xray-exporter-xhttp.service
+    - xray-exporter-tcp.service
+    - xray-exporter-bin.service
+  when:
+    - xray_enabled | bool
+    - xray_merged_mode | default(true) | bool
+  tags:
+    - xray-runtime-config
+
+- name: Reload systemd and clear failed state for removed legacy units
+  ansible.builtin.command: "systemctl {{ item }}"
+  loop:
+    - daemon-reload
+    - reset-failed xray.service
+    - reset-failed xray-tcp.service
+    - reset-failed xray-exporter-xhttp.service
+    - reset-failed xray-exporter-tcp.service
+    - reset-failed xray-exporter-bin.service
+  failed_when: false
+  changed_when: false
+  when:
+    - xray_enabled | bool
+    - xray_merged_mode | default(true) | bool
   tags:
     - xray-runtime-config
 
@@ -222,7 +269,7 @@
 - name: Check whether agent-generated Xray runtime configurations already exist
   ansible.builtin.stat:
     path: "{{ item }}"
-  loop: "{{ [xray_config_path] if (xray_merged_mode | default(false) | bool) else [xray_config_path, xray_tcp_config_path] }}"
+  loop: "{{ [xray_config_path] if (xray_merged_mode | default(true) | bool) else [xray_config_path, xray_tcp_config_path] }}"
   register: xconnect_proxy_runtime_configs
   when: xray_enabled | bool
 
@@ -231,7 +278,7 @@
   environment:
     XRAY_LOCATION_ASSET: "/usr/local/share/xray/"
   changed_when: false
-  loop: "{{ [xray_config_path] if (xray_merged_mode | default(false) | bool) else [xray_config_path, xray_tcp_config_path] }}"
+  loop: "{{ [xray_config_path] if (xray_merged_mode | default(true) | bool) else [xray_config_path, xray_tcp_config_path] }}"
   when:
     - xray_enabled | bool
     - (xconnect_proxy_runtime_configs.results | map(attribute='stat.exists') | min | default(false))
@@ -242,7 +289,7 @@
     enabled: true
     state: started
     daemon_reload: true
-  loop: "{{ [(xray_proxy_service_name | default('xconnect-proxy-xray')) ~ '.service'] if (xray_merged_mode | default(false) | bool) else ['xray.service', 'xray-tcp.service'] }}"
+  loop: "{{ [(xray_proxy_service_name | default('xconnect-proxy-xray')) ~ '.service'] if (xray_merged_mode | default(true) | bool) else ['xray.service', 'xray-tcp.service'] }}"
   when:
     - xray_enabled | bool
     - (xconnect_proxy_runtime_configs.results | map(attribute='stat.exists') | min | default(false))
@@ -255,43 +302,10 @@
   ansible.builtin.import_tasks: retire_legacy_xray_account.yml
   when: xray_legacy_service_user | length > 0
 
-- name: Export XConnect Proxy xray-exporter instance descriptors
+- name: Clear legacy standalone xray-exporter instance descriptors in merged mode
   ansible.builtin.set_fact:
-    xray_exporter_instances: >-
-      {{ (xray_exporter_instances | default([])) + ([
-           {
-             'name': 'xray-exporter-xhttp',
-             'description': 'Xray Exporter (XHTTP)',
-             'listen_addr': '127.0.0.1:8080',
-             'xray_api_addr': '127.0.0.1:' ~ (xray_xhttp_api_port | string),
-             'log_path': xray_access_log_path,
-             'node_id': inventory_hostname ~ '-xhttp',
-             'snapshot_store_path': '/var/lib/xray-exporter/xhttp-snapshots.json',
-             'labels': {
-               'service': 'xconnect-proxy',
-               'billing_scope': 'proxy',
-               'transport': 'xhttp',
-               'instance': 'xhttp',
-               'inbound_tag': 'proxy-xhttp-in'
-             }
-           },
-           {
-             'name': 'xray-exporter-tcp',
-             'description': 'Xray Exporter (TCP)',
-             'listen_addr': '127.0.0.1:8081',
-             'xray_api_addr': '127.0.0.1:' ~ (xray_tcp_api_port | string),
-             'log_path': ('disabled' if (xconnect_proxy_tcp_access_log_path == xray_access_log_path) else xconnect_proxy_tcp_access_log_path),
-             'node_id': inventory_hostname ~ '-tcp',
-             'snapshot_store_path': '/var/lib/xray-exporter/tcp-snapshots.json',
-             'labels': {
-               'service': 'xconnect-proxy',
-               'billing_scope': 'proxy',
-               'transport': 'tcp',
-               'instance': 'tcp',
-               'inbound_tag': 'proxy-tcp-in'
-             }
-           }
-         ] if (xconnect_proxy_exporter_enabled | default(true) | bool) else []) }}
+    xray_exporter_instances: []
+  when: xray_merged_mode | default(true) | bool
 
 - name: Apply installer network baseline
   ansible.builtin.import_tasks: network_baseline.yml

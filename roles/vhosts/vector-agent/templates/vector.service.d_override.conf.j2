@@ -1,5 +1,5 @@
 [Unit]
-{% if xray_merged_mode | default(false) | bool %}
+{% if xray_merged_mode | default(true) | bool %}
 Wants={{ xray_proxy_service_name | default('xconnect-proxy-xray') }}.service
 After={{ xray_proxy_service_name | default('xconnect-proxy-xray') }}.service
 {% elif vector_xray_exporter_enabled | default(false) | bool %}

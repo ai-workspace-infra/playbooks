@@ -38,7 +38,7 @@ xray:
     enabled: true
     interval: {{ xray_sync_interval }}
     targets:
-{% if xray_merged_mode | default(false) | bool %}
+{% if xray_merged_mode | default(true) | bool %}
       - name: "proxy"
         outputPath: "{{ xray_config_path }}"
         templatePath: "{{ xray_template_dir }}/xray.proxy.template.json"

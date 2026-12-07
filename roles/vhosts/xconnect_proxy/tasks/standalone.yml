@@ -151,54 +151,73 @@
     access_time: preserve
     modification_time: preserve
 
-- name: Render standalone Xray config templates
+- name: Ensure embedded Xray snapshot store directory exists
+  ansible.builtin.file:
+    path: "{{ xray_exporter_snapshot_store_dir | default('/var/lib/xray-exporter') }}"
+    state: directory
+    owner: "{{ xray_xhttp_service_user }}"
+    group: "{{ xray_xhttp_service_group }}"
+    mode: "0750"
+
+- name: Render standalone Xray config template
   ansible.builtin.template:
-    src: "{{ item.src }}"
-    dest: "{{ item.dest }}"
+    src: xray.proxy.template.json.j2
+    dest: "{{ xray_config_path }}"
     owner: root
     group: root
     mode: "0644"
-  loop:
-    - { src: xray.xhttp.template.json.j2, dest: "{{ xray_config_path }}" }
-    - { src: xray.tcp.template.json.j2, dest: "{{ xray_tcp_config_path }}" }
   notify: Restart Xray services
 
-- name: Install standalone Xray systemd services
+- name: Install standalone unified Xray systemd service
   ansible.builtin.template:
-    src: "{{ item.src }}"
-    dest: "/etc/systemd/system/{{ item.unit }}"
+    src: xray.service.j2
+    dest: "/etc/systemd/system/{{ (xray_proxy_service_name | default('xconnect-proxy-xray')) }}.service"
     owner: root
     group: root
     mode: "0644"
-  loop:
-    - { src: xray.service.j2, unit: xray.service }
-    - { src: xray-tcp.service.j2, unit: xray-tcp.service }
   notify: Restart Xray services
 
-- name: Validate standalone Xray configurations
+- name: Stop, disable, and remove legacy split Xray units in standalone mode
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+    daemon_reload: true
+  loop:
+    - xray.service
+    - xray-tcp.service
+    - xray-exporter-xhttp.service
+    - xray-exporter-tcp.service
+  failed_when: false
+
+- name: Remove legacy split Xray unit files in standalone mode
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}"
+    state: absent
+  loop:
+    - xray.service
+    - xray-tcp.service
+    - xray-exporter-xhttp.service
+    - xray-exporter-tcp.service
+
+- name: Validate standalone Xray configuration
   ansible.builtin.command:
     argv:
       - "{{ xray_binary_path }}"
       - run
       - -test
       - -config
-      - "{{ item }}"
+      - "{{ xray_config_path }}"
   environment:
     XRAY_LOCATION_ASSET: /usr/local/share/xray/
   changed_when: false
-  loop:
-    - "{{ xray_config_path }}"
-    - "{{ xray_tcp_config_path }}"
 
-- name: Enable and start standalone Xray services
+- name: Enable and start standalone unified Xray service
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: "{{ (xray_proxy_service_name | default('xconnect-proxy-xray')) }}.service"
     enabled: true
     state: started
     daemon_reload: true
-  loop:
-    - xray.service
-    - xray-tcp.service
 
 - name: Flush service handlers before retiring the legacy Xray account
   ansible.builtin.meta: flush_handlers

@@ -149,7 +149,10 @@
     xray_merged_mode: >-
       {{ xray_merged_mode | bool
          if xray_merged_mode is defined
-         else ((ansible_facts.services | default({})).get('xconnect-proxy-xray.service', {}).get('state', 'stopped') == 'running') }}
+         else (
+           ((ansible_facts.services | default({})).get('xconnect-proxy-xray.service', {}).get('state', 'stopped') == 'running') or
+           ((ansible_facts.services | default({})).get('xray-tcp.service', {}).get('state', 'stopped') != 'running')
+         ) }}
     vector_xray_exporter_enabled: >-
       {{ vector_xray_exporter_enabled | bool
          if vector_xray_exporter_enabled is defined
