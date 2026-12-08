@@ -1,0 +1,19 @@
+[Unit]
+Description=XWorkmate Headed Chrome CDP ({{ webrtc_desktop_bridge_display | default(':1', true) }}, port {{ webrtc_desktop_bridge_chrome_cdp_port }})
+After=xworkmate-xvfb.service xworkmate-icewm.service
+Requires=xworkmate-xvfb.service
+
+[Service]
+Type=simple
+User={{ webrtc_desktop_bridge_user }}
+Group={{ webrtc_desktop_bridge_user }}
+Environment=DISPLAY={{ webrtc_desktop_bridge_display | default(':1', true) }}
+Environment=HOME=/home/{{ webrtc_desktop_bridge_user }}
+Environment=ACCESSIBILITY_ENABLED=1
+Environment=GTK_MODULES=gail:atk-bridge
+ExecStart={{ webrtc_desktop_bridge_chrome_cdp_bin }} --no-sandbox --remote-debugging-port={{ webrtc_desktop_bridge_chrome_cdp_port }} --user-data-dir={{ webrtc_desktop_bridge_chrome_cdp_user_data_dir }} --no-first-run --no-default-browser-check --window-size=1280,720 about:blank
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
