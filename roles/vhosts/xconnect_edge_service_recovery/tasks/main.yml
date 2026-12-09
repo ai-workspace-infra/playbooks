@@ -1,0 +1,56 @@
+---
+- name: Detect an installed unified XConnect proxy unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/xconnect-proxy-xray.service
+  register: xconnect_edge_proxy_unit
+
+- name: Recover enabled edge services
+  when:
+    - xconnect_edge_service_recovery_enabled | bool
+    - xconnect_edge_proxy_unit.stat.exists
+  block:
+    - name: Discover the enabled edge service units
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, "{{ item }}"]
+      loop:
+        - haproxy.service
+        - fluxgate.service
+        - xconnect-proxy-xray.service
+        - xconnect-edge-agent.service
+        - xconnect-host-metrics.service
+        - vector.service
+        - xconnect-gateway-xray.service
+        - xconnect-gateway-sync.timer
+      register: xconnect_edge_unit_enablement
+      changed_when: false
+      failed_when: false
+
+    - name: Require exactly one enabled ingress engine
+      ansible.builtin.assert:
+        that:
+          - xconnect_edge_unit_enablement.results | selectattr('item', 'in', ['haproxy.service', 'fluxgate.service']) | selectattr('stdout', 'equalto', 'enabled') | list | length == 1
+        fail_msg: "Edge service recovery requires exactly one enabled HAProxy or Fluxgate service."
+
+    - name: Require all non-optional edge service units to be enabled
+      ansible.builtin.assert:
+        that:
+          - item.stdout == 'enabled'
+        fail_msg: "Required edge service {{ item.item }} is missing or not enabled; refusing to infer the desired configuration."
+      loop: "{{ xconnect_edge_unit_enablement.results | selectattr('item', 'in', ['xconnect-proxy-xray.service', 'xconnect-edge-agent.service', 'xconnect-host-metrics.service', 'vector.service']) | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Require the Gateway data plane and timer enablement to agree
+      ansible.builtin.assert:
+        that:
+          - xconnect_edge_unit_enablement.results | selectattr('item', 'in', ['xconnect-gateway-xray.service', 'xconnect-gateway-sync.timer']) | rejectattr('stdout', 'in', ['enabled', 'disabled', 'masked']) | list | length == 0
+          - (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-xray.service') | map(attribute='stdout') | first == 'enabled') == (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-sync.timer') | map(attribute='stdout') | first == 'enabled')
+        fail_msg: "Gateway data plane and sync timer enablement disagree; refusing to change either."
+
+    - name: Start only the already-enabled edge services and Gateway timer
+      ansible.builtin.systemd_service:
+        name: "{{ item.item }}"
+        state: started
+      loop: "{{ xconnect_edge_unit_enablement.results | selectattr('stdout', 'equalto', 'enabled') | list }}"
+      loop_control:
+        label: "{{ item.item }}"
