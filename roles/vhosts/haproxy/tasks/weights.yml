@@ -1,0 +1,33 @@
+---
+- name: Read installed HAProxy configuration
+  ansible.builtin.slurp:
+    src: /etc/haproxy/haproxy.cfg
+  register: haproxy_installed_config
+
+- name: Render weight changes without altering backend addresses
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - "{{ lookup('ansible.builtin.file', role_path ~ '/files/render-weights.py') }}"
+      - "{{ haproxy_declared_weights | to_json }}"
+    stdin: "{{ haproxy_installed_config.content | b64decode }}"
+    stdin_add_newline: false
+    strip_empty_ends: false
+  register: haproxy_weight_candidate
+  changed_when: false
+  check_mode: false
+
+- name: Install validated HAProxy weights
+  ansible.builtin.copy:
+    content: "{{ haproxy_weight_candidate.stdout }}"
+    dest: /etc/haproxy/haproxy.cfg
+    backup: true
+    validate: /usr/sbin/haproxy -c -f %s
+  register: haproxy_weight_update
+
+- name: Reload HAProxy after persistent weight changes
+  ansible.builtin.systemd_service:
+    name: haproxy
+    state: reloaded
+  when: haproxy_weight_update.changed

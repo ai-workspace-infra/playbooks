@@ -1,0 +1,26 @@
+---
+- name: Converge declared HAProxy backend weights
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+  vars:
+    edge_scheduling: "{{ (lookup('ansible.builtin.file', gitops_declaration_file) | from_yaml).spec.edge_proxy_scheduling | default([]) }}"
+    edge_schedule_matches: "{{ edge_scheduling | selectattr('node_domain', 'equalto', ansible_facts.fqdn) | list }}"
+  tasks:
+    - name: Converge the configured node only
+      when: edge_schedule_matches | length > 0
+      block:
+        - name: Validate the selected scheduling declaration
+          ansible.builtin.assert:
+            that:
+              - edge_schedule_matches | length == 1
+              - edge_schedule_matches[0].engine == 'haproxy'
+              - edge_schedule_matches[0].peers | map(attribute='name') | unique | length == edge_schedule_matches[0].peers | length
+
+        - name: Update only the configured XHTTP backend weights
+          ansible.builtin.include_role:
+            name: vhosts/haproxy
+            tasks_from: weights
+          vars:
+            haproxy_declared_weights: "{{ {'xray': edge_schedule_matches[0].local_weight} | combine(dict(edge_schedule_matches[0].peers | map(attribute='name') | zip(edge_schedule_matches[0].peers | map(attribute='weight')))) }}"

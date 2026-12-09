@@ -233,10 +233,9 @@
       ansible.builtin.set_fact:
         xconnect_proxy_scheduling_matches: >-
           {{ xconnect_local_topology.spec.edge_proxy_scheduling | default([])
-             | selectattr('node_domain', 'equalto', agent_proxy_primary_domains[0]) | list }}
+             | selectattr('node_domain', 'equalto', common_agent_proxy_hostname) | list }}
       when:
         - xconnect_local_topology is defined
-        - agent_proxy_primary_domains | length == 1
 
     - name: Validate node-specific edge proxy scheduling
       ansible.builtin.assert:
@@ -265,10 +264,13 @@
     - name: Resolve the local installer node identity from GitOps topology
       ansible.builtin.set_fact:
         xconnect_local_node_matches: >-
-          {{ xconnect_local_topology.spec.pools
+          {{ (xconnect_local_topology.spec.pools | map(attribute='nodes') | flatten
+             | selectattr('id', 'equalto', xconnect_proxy_scheduling_matches[0].node_id) | list)
+             if xconnect_proxy_scheduling_matches | default([]) | length == 1
+             else (xconnect_local_topology.spec.pools
              | selectattr('entrypoint.fqdn', 'equalto', agent_proxy_primary_domains[0])
              | map(attribute='nodes') | flatten
-             | selectattr('id', 'equalto', agent_id) | list }}
+             | selectattr('id', 'equalto', agent_id) | list) }}
       when:
         - agent_proxy_local_installer | default(false) | bool
         - xconnect_gitops_config | length > 0
