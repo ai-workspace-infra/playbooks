@@ -268,8 +268,15 @@
     - name: Validate requested installer operation before role execution
       ansible.builtin.assert:
         that:
-          - agent_proxy_operation in ['deploy', 'standalone', 'upgrade', 'print-arch']
-        fail_msg: "AGENT_PROXY_OPERATION must be deploy, standalone, upgrade, or print-arch."
+          - agent_proxy_operation in ['deploy', 'upgrade', 'print-arch']
+        fail_msg: "AGENT_PROXY_OPERATION must be deploy, upgrade, or print-arch."
+
+    - name: Require the unified XConnect Proxy runtime
+      ansible.builtin.assert:
+        that:
+          - xray_merged_mode | default(true) | bool
+        fail_msg: "Split Xray services are retired; use the unified XConnect Proxy runtime."
+      when: agent_proxy_operation == 'deploy'
 
     - name: Require deployment operation when observability installation is enabled
       ansible.builtin.assert:
@@ -318,14 +325,6 @@
       when:
         - agent_proxy_operation == 'deploy'
         - agent_proxy_local_installer | default(false) | bool
-
-    - name: Require a node domain for standalone deployment
-      ansible.builtin.assert:
-        that:
-          - agent_proxy_primary_domains | length == 1
-          - agent_proxy_primary_domains[0] is match('^[A-Za-z0-9.-]+$')
-        fail_msg: "Standalone installation requires one valid node domain."
-      when: agent_proxy_operation == 'standalone'
 
     - name: Resolve the local installer runtime credential path
       ansible.builtin.set_fact:
@@ -601,13 +600,13 @@
   roles:
     - role: roles/vhosts/caddy
       when:
-        - agent_proxy_operation in ['deploy', 'standalone']
+        - agent_proxy_operation in ['deploy']
         - (agent_proxy_engine | default('fluxgate')) == 'caddy'
       vars:
         caddy_vhosts: "{{ agent_proxy_effective_vhosts }}"
     - role: roles/vhosts/haproxy
       when:
-        - agent_proxy_operation in ['deploy', 'standalone']
+        - agent_proxy_operation in ['deploy']
         - (agent_proxy_engine | default('fluxgate')) == 'haproxy'
       vars:
         haproxy_vhosts: "{{ agent_proxy_effective_vhosts }}"
@@ -625,7 +624,7 @@
              else (agent_domain_tls_dir ~ '/current/key.pem') }}
     - role: roles/vhosts/fluxgate
       when:
-        - agent_proxy_operation in ['deploy', 'standalone']
+        - agent_proxy_operation in ['deploy']
         - (agent_proxy_engine | default('fluxgate')) == 'fluxgate'
       vars:
         fluxgate_vhost_enabled: true
@@ -641,10 +640,10 @@
              else (agent_domain_tls_dir ~ '/current/key.pem') }}
     - role: roles/vhosts/xray-core
       when:
-        - agent_proxy_operation in ['deploy', 'standalone', 'upgrade']
+        - agent_proxy_operation in ['deploy', 'upgrade']
     - role: roles/vhosts/xconnect_proxy
       when:
-        - agent_proxy_operation in ['deploy', 'standalone', 'upgrade']
+        - agent_proxy_operation in ['deploy', 'upgrade']
       vars:
         xconnect_proxy_ingress_fragment_enabled: "{{ agent_proxy_operation == 'deploy' and (agent_proxy_engine | default('fluxgate')) == 'caddy' }}"
         agent_tls_source_cert_path: "{{ agent_domain_tls_dir }}/current/fullchain.pem"
@@ -677,7 +676,7 @@
           mode: "0700"
       when:
         - xconnect_gateway_enabled | bool
-        - agent_proxy_operation in ['deploy', 'standalone']
+        - agent_proxy_operation in ['deploy']
 
     - name: Render XConnect Gateway ingress vhost fragment for Fluxgate or Caddy
       ansible.builtin.include_role:
@@ -690,7 +689,7 @@
         xconnect_gateway_vhost_name: "{{ xconnect_gateway_id }}"
       when:
         - xconnect_gateway_enabled | bool
-        - agent_proxy_operation in ['deploy', 'standalone']
+        - agent_proxy_operation in ['deploy']
         - (agent_proxy_engine | default('fluxgate')) in ['fluxgate', 'caddy']
 
 - import_playbook: deploy_observability_agent.yml
