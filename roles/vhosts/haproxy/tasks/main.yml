@@ -4,6 +4,19 @@
 - name: Provision HAProxy reverse proxy engine
   when: haproxy_enabled | default(true) | bool
   block:
+    - name: Validate XHTTP spillover peers before changing ingress
+      ansible.builtin.assert:
+        that:
+          - item.name is match('^[A-Za-z0-9_-]+$')
+          - item.address is match('^[A-Za-z0-9.:-]+:[0-9]+$')
+          - (item.weight | default(0) | int) >= 0
+          - (item.weight | default(0) | int) <= 256
+          - not (item.ssl | default(true) | bool) or (item.sni is defined and item.sni is match('^[A-Za-z0-9.-]+$'))
+          - not (item.ssl | default(true) | bool) or (item.verify | default('required')) in ['required', 'none']
+          - not (item.ssl | default(true) | bool) or (item.verify | default('required')) != 'required' or (item.ca_file is defined and item.ca_file is match('^/[A-Za-z0-9_./-]+$'))
+        fail_msg: "Invalid spillover peer; TLS requires SNI and an explicit CA file when verification is enabled."
+      loop: "{{ haproxy_xhttp_spillover_servers | default([]) }}"
+
     - name: Install HAProxy package
       ansible.builtin.include_tasks: install.yml
 

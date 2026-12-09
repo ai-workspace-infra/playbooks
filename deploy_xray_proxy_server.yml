@@ -55,6 +55,13 @@
     agent_proxy_engine: >-
       {{ lookup('ansible.builtin.env', 'AGENT_PROXY_ENGINE')
          | default(hostvars[inventory_hostname].get('agent_proxy_engine', 'fluxgate'), true) }}
+    haproxy_xhttp_spillover_servers: >-
+      {{ lookup('ansible.builtin.env', 'HAPROXY_XHTTP_SPILLOVER_SERVERS') | from_json
+         if lookup('ansible.builtin.env', 'HAPROXY_XHTTP_SPILLOVER_SERVERS') | length > 0
+         else hostvars[inventory_hostname].get('haproxy_xhttp_spillover_servers', []) }}
+    haproxy_xhttp_local_weight: >-
+      {{ lookup('ansible.builtin.env', 'HAPROXY_XHTTP_LOCAL_WEIGHT')
+         | default(hostvars[inventory_hostname].get('haproxy_xhttp_local_weight', 100), true) | int }}
     agent_id: >-
       {{ lookup('ansible.builtin.env', 'AGENT_ID')
          | default(hostvars[inventory_hostname].get('agent_id', inventory_hostname), true) }}
