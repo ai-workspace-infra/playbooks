@@ -87,7 +87,7 @@ backend be_xray_xhttp
 {% endif %}
     server xray {{ haproxy_xhttp_unix_socket }} proto h2{% if haproxy_xhttp_send_proxy_v2 | default(false) | bool %} send-proxy-v2{% endif %}{% if haproxy_xhttp_spillover_servers | default([]) | length > 0 %} weight {{ haproxy_xhttp_local_weight | default(100) }}{% endif %}
 {% for peer in haproxy_xhttp_spillover_servers | default([]) %}
-    server {{ peer.name }} {{ peer.address }}{% if peer.ssl | default(true) | bool %} ssl verify {{ peer.verify | default('none') }} alpn h2{% if peer.sni is defined and peer.sni %} sni str({{ peer.sni }}){% endif %}{% else %} proto h2{% endif %} check inter {{ peer.check_inter | default('5s') }} fall {{ peer.fall | default(3) }} rise {{ peer.rise | default(2) }} weight {{ peer.weight | default(0) }}
+    server {{ peer.name }} {{ peer.address }}{% if peer.ssl | default(true) | bool %} ssl verify {{ peer.verify | default('required') }} alpn h2{% if peer.ca_file is defined %} ca-file {{ peer.ca_file }}{% endif %}{% if peer.sni is defined and peer.sni and (peer.verify | default('required')) == 'required' %} verifyhost {{ peer.sni }}{% endif %}{% if peer.sni is defined and peer.sni %} sni str({{ peer.sni }}){% endif %}{% else %} proto h2{% endif %} check inter {{ peer.check_inter | default('5s') }} fall {{ peer.fall | default(3) }} rise {{ peer.rise | default(2) }} weight {{ peer.weight | default(0) }}
 {% endfor %}
 
 {% if gateway_enabled %}
