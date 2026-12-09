@@ -55,6 +55,7 @@
     agent_proxy_engine: >-
       {{ lookup('ansible.builtin.env', 'AGENT_PROXY_ENGINE')
          | default(hostvars[inventory_hostname].get('agent_proxy_engine', 'fluxgate'), true) }}
+    agent_proxy_effective_engine: "{{ agent_proxy_engine }}"
     haproxy_xhttp_spillover_servers: >-
       {{ lookup('ansible.builtin.env', 'HAPROXY_XHTTP_SPILLOVER_SERVERS') | from_json
          if lookup('ansible.builtin.env', 'HAPROXY_XHTTP_SPILLOVER_SERVERS') | length > 0
@@ -215,14 +216,13 @@
          | default('/var/lib/xconnect-gateway', true) }}
   pre_tasks:
 
-    - name: Load explicitly supplied local GitOps topology
+    - name: Load explicitly supplied GitOps topology
       ansible.builtin.set_fact:
         xconnect_local_topology: "{{ lookup('ansible.builtin.file', xconnect_gitops_config) | from_yaml }}"
       when:
-        - agent_proxy_local_installer | default(false) | bool
         - xconnect_gitops_config | length > 0
 
-    - name: Propagate node_maintenance policy from local GitOps topology when provided
+    - name: Propagate node maintenance policy from GitOps
       ansible.builtin.set_fact:
         xconnect_node_maintenance: "{{ xconnect_local_topology.spec.node_maintenance | default({}, true) }}"
       when:
@@ -241,12 +241,18 @@
       ansible.builtin.assert:
         that:
           - xconnect_proxy_scheduling_matches | length == 1
-          - xconnect_proxy_scheduling_matches[0].engine == agent_proxy_engine
+          - xconnect_proxy_scheduling_matches[0].engine == 'haproxy'
+          - xconnect_proxy_scheduling_matches[0].agent_id | default(agent_id) == agent_id
+          - xconnect_proxy_scheduling_matches[0].enabled | default(true) | bool
           - xconnect_proxy_scheduling_matches[0].local_weight is integer
           - xconnect_proxy_scheduling_matches[0].local_weight >= 0
           - xconnect_proxy_scheduling_matches[0].local_weight <= 256
           - xconnect_proxy_scheduling_matches[0].peers is sequence
-          - xconnect_proxy_scheduling_matches[0].peers | length > 0
+          - xconnect_proxy_scheduling_matches[0].peers is not string
+          - xconnect_proxy_scheduling_matches[0].peers is not mapping
+          - >-
+            xconnect_proxy_scheduling_matches[0].local_weight > 0
+            or xconnect_proxy_scheduling_matches[0].peers | selectattr('weight', 'gt', 0) | list | length > 0
         fail_msg: "Invalid or ambiguous GitOps edge proxy scheduling declaration."
       when:
         - xconnect_proxy_scheduling_matches is defined
@@ -254,6 +260,8 @@
 
     - name: Apply declared HAProxy backend scheduling
       ansible.builtin.set_fact:
+        agent_proxy_effective_engine: "{{ xconnect_proxy_scheduling_matches[0].engine }}"
+        haproxy_xhttp_local_weight_explicit: true
         haproxy_xhttp_local_weight: "{{ xconnect_proxy_scheduling_matches[0].local_weight }}"
         haproxy_xhttp_spillover_servers: "{{ xconnect_proxy_scheduling_matches[0].peers }}"
       when:
@@ -264,7 +272,10 @@
     - name: Resolve the local installer node identity from GitOps topology
       ansible.builtin.set_fact:
         xconnect_local_node_matches: >-
-          {{ (xconnect_local_topology.spec.pools | map(attribute='nodes') | flatten
+          {{ xconnect_proxy_scheduling_matches
+             if xconnect_proxy_scheduling_matches | default([]) | length == 1
+                and xconnect_proxy_scheduling_matches[0].service_identities is defined
+             else (xconnect_local_topology.spec.pools | map(attribute='nodes') | flatten
              | selectattr('id', 'equalto', xconnect_proxy_scheduling_matches[0].node_id) | list)
              if xconnect_proxy_scheduling_matches | default([]) | length == 1
              else (xconnect_local_topology.spec.pools
@@ -636,13 +647,13 @@
     - role: roles/vhosts/caddy
       when:
         - agent_proxy_operation in ['deploy']
-        - (agent_proxy_engine | default('fluxgate')) == 'caddy'
+        - agent_proxy_effective_engine == 'caddy'
       vars:
         caddy_vhosts: "{{ agent_proxy_effective_vhosts }}"
     - role: roles/vhosts/haproxy
       when:
         - agent_proxy_operation in ['deploy']
-        - (agent_proxy_engine | default('fluxgate')) == 'haproxy'
+        - agent_proxy_effective_engine == 'haproxy'
       vars:
         haproxy_vhosts: "{{ agent_proxy_effective_vhosts }}"
         haproxy_replace_caddy: true
@@ -660,7 +671,7 @@
     - role: roles/vhosts/fluxgate
       when:
         - agent_proxy_operation in ['deploy']
-        - (agent_proxy_engine | default('fluxgate')) == 'fluxgate'
+        - agent_proxy_effective_engine == 'fluxgate'
       vars:
         fluxgate_vhost_enabled: true
         fluxgate_vhosts: "{{ agent_proxy_effective_vhosts }}"
@@ -680,7 +691,7 @@
       when:
         - agent_proxy_operation in ['deploy', 'upgrade']
       vars:
-        xconnect_proxy_ingress_fragment_enabled: "{{ agent_proxy_operation == 'deploy' and (agent_proxy_engine | default('fluxgate')) == 'caddy' }}"
+        xconnect_proxy_ingress_fragment_enabled: "{{ agent_proxy_operation == 'deploy' and agent_proxy_effective_engine == 'caddy' }}"
         agent_tls_source_cert_path: "{{ agent_domain_tls_dir }}/current/fullchain.pem"
         agent_tls_source_key_path: "{{ agent_domain_tls_dir }}/current/key.pem"
         agent_tls_cert_path: /etc/caddy/tls/agent-proxy.crt
@@ -725,7 +736,7 @@
       when:
         - xconnect_gateway_enabled | bool
         - agent_proxy_operation in ['deploy']
-        - (agent_proxy_engine | default('fluxgate')) in ['fluxgate', 'caddy']
+        - agent_proxy_effective_engine in ['fluxgate', 'caddy']
 
 - import_playbook: deploy_observability_agent.yml
   when:

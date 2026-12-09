@@ -16,7 +16,21 @@
             that:
               - edge_schedule_matches | length == 1
               - edge_schedule_matches[0].engine == 'haproxy'
+              - edge_schedule_matches[0].agent_id | default(ansible_facts.fqdn) == ansible_facts.fqdn
+              - edge_schedule_matches[0].enabled | default(true) | bool
+              - edge_schedule_matches[0].peers is sequence
+              - edge_schedule_matches[0].peers is not string
+              - edge_schedule_matches[0].peers is not mapping
               - edge_schedule_matches[0].peers | map(attribute='name') | unique | length == edge_schedule_matches[0].peers | length
+
+        - name: Verify the installed HAProxy ingress engine is enabled
+          ansible.builtin.command:
+            argv: [systemctl, is-enabled, haproxy.service]
+          changed_when: false
+
+        - name: Expose the validated engine for observability convergence
+          ansible.builtin.set_fact:
+            agent_proxy_effective_engine: "{{ edge_schedule_matches[0].engine }}"
 
         - name: Update only the configured XHTTP backend weights
           ansible.builtin.include_role:
