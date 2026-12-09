@@ -28,6 +28,12 @@
          | default('http://127.0.0.1:8686'
                   if xray_exporter_snapshot_features_enabled else '', true) }}
   pre_tasks:
+    - name: Require unified XConnect Proxy metrics
+      ansible.builtin.assert:
+        that:
+          - xray_merged_mode | default(true) | bool
+        fail_msg: "Standalone Xray exporters are retired from this entrypoint."
+
     - name: Require Xray exporter targets to be in the reviewed exporter group
       ansible.builtin.assert:
         that:
@@ -63,11 +69,6 @@
         - xray-exporter-tcp.service
         - xray-exporter-bin.service
       when: xray_merged_mode | default(true) | bool
-
-    - name: Include legacy standalone xray-exporter role only when explicitly requested
-      ansible.builtin.include_role:
-        name: vhosts/xray-exporter
-      when: not (xray_merged_mode | default(true) | bool)
 
 - name: Setup observability agent
   # Keep the default broad for fleet collection, while allowing a focused
