@@ -1,0 +1,39 @@
+---
+- name: Require the Gateway data plane and timer enablement to agree
+  ansible.builtin.assert:
+    that:
+      - xconnect_edge_unit_enablement.results | selectattr('item', 'in', ['xconnect-gateway-xray.service', 'xconnect-gateway-sync.timer']) | rejectattr('stdout', 'in', ['enabled', 'disabled', 'masked']) | list | length == 0
+      - (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-xray.service') | map(attribute='stdout') | first == 'enabled') == (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-sync.timer') | map(attribute='stdout') | first == 'enabled')
+    fail_msg: "Gateway data plane and sync timer enablement disagree; refusing to change either."
+
+- name: Validate Gateway identity before recovery
+  when: (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-xray.service') | map(attribute='stdout') | first) == 'enabled'
+  block:
+    - name: Read Gateway profile without logging credentials
+      ansible.builtin.slurp:
+        src: /etc/agent/conf.d/02-xconnect-gateway.yaml
+      register: xconnect_edge_gateway_profile
+      no_log: true
+
+    - name: Read Gateway state without logging credentials
+      ansible.builtin.slurp:
+        src: /var/lib/xconnect-gateway/state.json
+      register: xconnect_edge_gateway_state
+      no_log: true
+
+    - name: Require the Gateway state to match its Agent identity
+      ansible.builtin.assert:
+        that:
+          - (xconnect_edge_gateway_profile.content | b64decode | from_yaml).agent.gateway.enabled | bool
+          - (xconnect_edge_gateway_profile.content | b64decode | from_yaml).agent.id | default('') | length > 0
+          - (xconnect_edge_gateway_state.content | b64decode | from_json).gateway_id == (xconnect_edge_gateway_profile.content | b64decode | from_yaml).agent.id
+        fail_msg: "Gateway state and Agent identity disagree; refusing automatic Gateway recovery."
+      no_log: true
+
+    - name: Start the validated Gateway data plane and sync timer
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+      loop:
+        - xconnect-gateway-xray.service
+        - xconnect-gateway-sync.timer
