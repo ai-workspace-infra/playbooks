@@ -8,15 +8,17 @@
   when:
     - xconnect_edge_service_recovery_enabled | bool
     - xconnect_edge_proxy_unit.stat.exists
+  vars:
+    xconnect_edge_required_units: "{{ ['xconnect-proxy-xray.service', 'xconnect-edge-agent.service'] + ([] if (xconnect_edge_proxy_first | default(false) | bool) else ['xconnect-host-metrics.service', 'vector.service']) }}"
   block:
     - name: Discover the enabled edge service units
       ansible.builtin.command:
         argv: [systemctl, is-enabled, "{{ item }}"]
       loop:
-        - haproxy.service
-        - fluxgate.service
         - xconnect-proxy-xray.service
         - xconnect-edge-agent.service
+        - haproxy.service
+        - fluxgate.service
         - xconnect-host-metrics.service
         - vector.service
         - xconnect-gateway-xray.service
@@ -36,53 +38,18 @@
         that:
           - item.stdout == 'enabled'
         fail_msg: "Required edge service {{ item.item }} is missing or not enabled; refusing to infer the desired configuration."
-      loop: "{{ xconnect_edge_unit_enablement.results | selectattr('item', 'in', ['xconnect-proxy-xray.service', 'xconnect-edge-agent.service', 'xconnect-host-metrics.service', 'vector.service']) | list }}"
+      loop: "{{ xconnect_edge_unit_enablement.results | selectattr('item', 'in', xconnect_edge_required_units) | list }}"
       loop_control:
         label: "{{ item.item }}"
-
-    - name: Require the Gateway data plane and timer enablement to agree
-      ansible.builtin.assert:
-        that:
-          - xconnect_edge_unit_enablement.results | selectattr('item', 'in', ['xconnect-gateway-xray.service', 'xconnect-gateway-sync.timer']) | rejectattr('stdout', 'in', ['enabled', 'disabled', 'masked']) | list | length == 0
-          - (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-xray.service') | map(attribute='stdout') | first == 'enabled') == (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-sync.timer') | map(attribute='stdout') | first == 'enabled')
-        fail_msg: "Gateway data plane and sync timer enablement disagree; refusing to change either."
 
     - name: Start only the already-enabled core edge services
       ansible.builtin.systemd_service:
         name: "{{ item.item }}"
         state: started
-      loop: "{{ xconnect_edge_unit_enablement.results | selectattr('stdout', 'equalto', 'enabled') | rejectattr('item', 'in', ['xconnect-gateway-xray.service', 'xconnect-gateway-sync.timer']) | list }}"
+      loop: "{{ xconnect_edge_unit_enablement.results | selectattr('stdout', 'equalto', 'enabled') | selectattr('item', 'in', xconnect_edge_required_units + ['haproxy.service', 'fluxgate.service']) | list }}"
       loop_control:
         label: "{{ item.item }}"
 
-    - name: Validate Gateway identity before recovery
-      when: (xconnect_edge_unit_enablement.results | selectattr('item', 'equalto', 'xconnect-gateway-xray.service') | map(attribute='stdout') | first) == 'enabled'
-      block:
-        - name: Read Gateway profile without logging credentials
-          ansible.builtin.slurp:
-            src: /etc/agent/conf.d/02-xconnect-gateway.yaml
-          register: xconnect_edge_gateway_profile
-          no_log: true
-
-        - name: Read Gateway state without logging credentials
-          ansible.builtin.slurp:
-            src: /var/lib/xconnect-gateway/state.json
-          register: xconnect_edge_gateway_state
-          no_log: true
-
-        - name: Require the Gateway state to match its Agent identity
-          ansible.builtin.assert:
-            that:
-              - (xconnect_edge_gateway_profile.content | b64decode | from_yaml).agent.gateway.enabled | bool
-              - (xconnect_edge_gateway_profile.content | b64decode | from_yaml).agent.id | default('') | length > 0
-              - (xconnect_edge_gateway_state.content | b64decode | from_json).gateway_id == (xconnect_edge_gateway_profile.content | b64decode | from_yaml).agent.id
-            fail_msg: "Gateway state and Agent identity disagree; refusing automatic Gateway recovery."
-          no_log: true
-
-        - name: Start the validated Gateway data plane and sync timer
-          ansible.builtin.systemd_service:
-            name: "{{ item }}"
-            state: started
-          loop:
-            - xconnect-gateway-xray.service
-            - xconnect-gateway-sync.timer
+    - name: Recover the enabled Gateway after the core edge services
+      ansible.builtin.include_tasks: gateway.yml
+      when: not (xconnect_edge_proxy_first | default(false) | bool)

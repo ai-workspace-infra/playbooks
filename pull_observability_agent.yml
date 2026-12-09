@@ -133,23 +133,16 @@
       ansible.builtin.import_role:
         name: vhosts/blackbox_exporter
 
-    # Vector 的 xray 采集源依赖 exporter 的本地监听, 与主入口同样的探测方式。
-    - name: Check if xray process exists
-      ansible.builtin.command: pgrep -x xray
-      register: pull_observability_xray_check
-      ignore_errors: true
-      changed_when: false
-
     - name: Check if unified xconnect-proxy-xray service is active
       ansible.builtin.command: systemctl is-active --quiet xconnect-proxy-xray.service
       register: pull_observability_merged_xray_check
-      ignore_errors: true
+      failed_when: false
       changed_when: false
 
     - name: Resolve desired Xray exporter telemetry state
       ansible.builtin.set_fact:
         xray_merged_mode: "{{ xray_merged_mode | default(true) | bool }}"
-        vector_xray_exporter_enabled: "{{ (pull_observability_xray_check.rc == 0) or (pull_observability_merged_xray_check.rc == 0) }}"
+        vector_xray_exporter_enabled: "{{ pull_observability_merged_xray_check.rc == 0 }}"
 
     - name: Converge vector agent
       ansible.builtin.import_role:
