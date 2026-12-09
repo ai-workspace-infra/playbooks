@@ -206,6 +206,20 @@ class XConnectRoleDecompositionContractTest(unittest.TestCase):
                                     }
                                 },
                                 {
+                                    "ansible.builtin.set_fact": {
+                                        "haproxy_xhttp_spillover_servers": [
+                                            {"name": "peer", "address": "192.0.2.1:443", "sni": "peer.example.com", "ca_file": "/etc/ssl/certs/ca-certificates.crt", "weight": 100}
+                                        ],
+                                        "haproxy_xhttp_local_weight": 100,
+                                    }
+                                },
+                                {
+                                    "ansible.builtin.template": {
+                                        "src": str(VHOSTS / "haproxy/templates/haproxy.cfg.j2"),
+                                        "dest": str(out / "haproxy-spillover.cfg"),
+                                    }
+                                },
+                                {
                                     "ansible.builtin.template": {
                                         "src": str(VHOSTS / "xconnect-edge-agent/templates/agent-proxy-profile.yaml.j2"),
                                         "dest": str(out / "01-agent-proxy.yaml"),
@@ -243,6 +257,9 @@ class XConnectRoleDecompositionContractTest(unittest.TestCase):
             fluxgate_vhost = (out / "fluxgate-xconnect.conf").read_text()
             self.assertIn("reverse_proxy unix//dev/shm/xray.sock", fluxgate_vhost)
             self.assertIn("reverse_proxy unix//run/xconnect-gateway/xray.sock", fluxgate_vhost)
+
+            spillover_cfg = (out / "haproxy-spillover.cfg").read_text()
+            self.assertIn("server xray /dev/shm/xray.sock proto h2 weight 100\n    server peer ", spillover_cfg)
 
             haproxy_cfg = (out / "haproxy.cfg").read_text()
             self.assertIn("acl host_allowed hdr_beg(host) -i ", haproxy_cfg)
