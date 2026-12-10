@@ -10,7 +10,7 @@ receivers:
   prometheus:
     config:
       scrape_configs:
-        - job_name: vector-host
+        - job_name: "vector-{{ ansible_facts.hostname }}"
           honor_labels: true
           scrape_interval: 15s
           static_configs:
@@ -25,11 +25,18 @@ exporters:
   otlphttp/archive:
     endpoint: https://obs-ingest.svc.plus/ingest/otlp
     compression: gzip
+    timeout: 20s
     auth:
       authenticator: basicauth/ingest
     sending_queue:
       storage: file_storage/queue
       queue_size: 128
+      num_consumers: 1
+      batch:
+        sizer: bytes
+        min_size: 65536
+        max_size: 524288
+        flush_timeout: 4s
     retry_on_failure:
       max_elapsed_time: 0s
 service:
