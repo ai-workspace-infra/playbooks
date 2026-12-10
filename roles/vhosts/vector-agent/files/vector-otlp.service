@@ -1,0 +1,19 @@
+[Unit]
+Description=Convert existing Vector telemetry to OTLP
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=vector-otlp
+Environment=HOME=/var/lib/vector-otlp
+LoadCredentialEncrypted=otlp.json:/etc/credstore.encrypted/vector-otlp-prod
+ExecStart=/usr/local/libexec/vector-otlp-start
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

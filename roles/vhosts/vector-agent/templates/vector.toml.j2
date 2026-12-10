@@ -493,8 +493,6 @@ type = "disk"
 max_size = {{ xconnect_vector_policy.get('billing_disk_buffer_max_bytes', vector_disk_buffer_max_bytes | default(268435488)) | int }}
 {% endif %}
 
-[sinks.prometheus_remote]
-type = "prometheus_remote_write"
 {% set remote_inputs = ["add_labels"] %}
 {% if vector_caddy_metrics_enabled | default(false) | bool %}
 {% set _ = remote_inputs.append("add_caddy_labels") %}
@@ -535,6 +533,14 @@ type = "prometheus_remote_write"
 {% for target in ssl_targets %}
   {% set _ = remote_inputs.append("blackbox_" ~ (target.name | regex_replace('[^A-Za-z0-9_]', '_')) ~ "_labels") %}
 {% endfor %}
+{% if vector_otlp_bridge_enabled | default(false) %}
+[sinks.obs_otlp_metrics]
+type = "prometheus_exporter"
+inputs = {{ remote_inputs | to_json }}
+address = "127.0.0.1:19391"
+{% else %}
+[sinks.prometheus_remote]
+type = "prometheus_remote_write"
 inputs = {{ remote_inputs | to_json }}
 {% if vector_local_observability_enabled | default(false) | bool or inventory_hostname == 'install.svc.plus' %}
 endpoint = "http://127.0.0.1:9090/api/v1/write"
@@ -584,6 +590,7 @@ max_events = {{ xconnect_vector_policy.get('prometheus_buffer_max_events', vecto
 
 
 # ==========================================
+{% endif %}
 # 2. Logs Collection (VictoriaLogs)
 # ==========================================
 {% set obs_journal_input = 'xhttp_journal' if (vector_xhttp_monitoring_enabled | default(false) | bool) else ('system_journal' if (vector_system_journald_enabled | default(false) | bool) else '') %}
@@ -693,6 +700,18 @@ if !exists(.environment) {
 '''
 {% endif %}
 
+{% if vector_otlp_bridge_enabled | default(false) %}
+[sinks.obs_otlp_logs]
+type = "http"
+inputs = ["process_logs"{% if obs_docker_logs_enabled %}, "process_docker_logs"{% endif %}]
+uri = "http://127.0.0.1:19392/vector/logs"
+encoding.codec = "json"
+framing.method = "newline_delimited"
+healthcheck.enabled = false
+buffer.type = "disk"
+buffer.max_size = 268435488
+buffer.when_full = "drop_newest"
+{% else %}
 [sinks.victorialogs]
 type = "http"
 inputs = ["process_logs"{% if obs_docker_logs_enabled %}, "process_docker_logs"{% endif %}]
@@ -741,6 +760,7 @@ verify_hostname = {{ 'true' if xconnect_vector_policy.get('tls_verify', vector_t
 enabled = false
 
 # ==========================================
+{% endif %}
 # 3. Traces Collection (VictoriaTraces)
 # ==========================================
 # Note: The 'opentelemetry' sink is unsupported in the currently installed Vector version.

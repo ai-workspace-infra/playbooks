@@ -42,3 +42,14 @@ Duplicate IDs in one selected target set are rejected by the role preflight.
 Set `vector_caddy_metrics_enabled: false` and redeploy the role. The Caddy
 metrics source and transform are removed from the rendered Vector config; the
 existing shared remote-write sink remains in place.
+
+### Production OTLP enrollment
+
+For an approved production host, provision its machine-encrypted systemd credential
+`/etc/credstore.encrypted/vector-otlp-prod` with credential name `otlp.json` and JSON
+`username` and `password` fields from the production Vault writer credential.
+Then run the normal observability convergence play. The bridge reads already
+collected Vector metrics and logs on loopback. Verify that both signals can be
+read back from the archive before enrolling another host. To roll back, move the
+encrypted enrollment file out of the enrollment path and reconverge. Stop the
+bridge after the legacy sinks are restored.

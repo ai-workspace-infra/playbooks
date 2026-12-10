@@ -465,6 +465,9 @@
                      if vector_auth_static_stat.stat.exists | default(false)
                      else 'none')) }}
 
+- name: Converge opt-in Vector OTLP bridge
+  ansible.builtin.import_tasks: otlp-bridge.yml
+
 - name: Require a usable remote-write credential on collector hosts
   ansible.builtin.assert:
     that:
@@ -476,6 +479,7 @@
   when:
     - not (vector_local_observability_enabled | default(false) | bool)
     - inventory_hostname != 'install.svc.plus'
+    - not vector_otlp_bridge_enabled
 
 - name: Template Vector configuration
   ansible.builtin.template:

@@ -70,7 +70,7 @@ class JournalRenderTests(unittest.TestCase):
         env.filters.update(bool=bool, to_json=json.dumps)
         rendered = env.get_template('xhttp-monitoring.toml.j2').render(
             vector_xhttp_monitoring_enabled=True, vector_xhttp_create_sink=True,
-            vector_xhttp_add_xray_scrape=True, inventory_hostname='edge.example.test',
+            vector_xhttp_add_xray_scrape=True, xray_merged_mode=False, inventory_hostname='edge.example.test',
             vector_observability_node_identity='node.example.test',
             vector_observability_environment='uat', vector_observability_provider='test',
             vector_observability_service_domain='edge.example.test',
