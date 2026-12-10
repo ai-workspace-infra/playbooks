@@ -1,0 +1,46 @@
+extensions:
+  basicauth/ingest:
+    client_auth:
+      username: "${env:OBS_USER}"
+      password: "${env:OBS_PASSWORD}"
+  file_storage/queue:
+    directory: /var/lib/vector-otlp
+    fsync: true
+receivers:
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: vector-host
+          honor_labels: true
+          scrape_interval: 15s
+          static_configs:
+            - targets: ['127.0.0.1:19391']
+  webhookevent/vector:
+    endpoint: 127.0.0.1:19392
+    path: /vector/logs
+    split_logs_at_newline: true
+    read_timeout: 5s
+    write_timeout: 5s
+exporters:
+  otlphttp/archive:
+    endpoint: https://obs-ingest.svc.plus/ingest/otlp
+    compression: gzip
+    auth:
+      authenticator: basicauth/ingest
+    sending_queue:
+      storage: file_storage/queue
+      queue_size: 128
+    retry_on_failure:
+      max_elapsed_time: 0s
+service:
+  extensions: [basicauth/ingest, file_storage/queue]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [prometheus]
+      exporters: [otlphttp/archive]
+    logs:
+      receivers: [webhookevent/vector]
+      exporters: [otlphttp/archive]

@@ -1,0 +1,90 @@
+---
+- name: Inspect production OTLP enrollment credential
+  ansible.builtin.stat:
+    path: /etc/credstore.encrypted/vector-otlp-prod
+    follow: false
+    get_checksum: false
+  register: vector_otlp_enrollment
+
+- name: Determine whether this host is enrolled for OTLP
+  ansible.builtin.set_fact:
+    vector_otlp_bridge_enabled: "{{ vector_otlp_enrollment.stat.isreg | default(false) }}"
+
+- name: Install and start the Vector OTLP bridge
+  when: vector_otlp_bridge_enabled
+  block:
+    - name: Validate enrollment and supported platform
+      ansible.builtin.assert:
+        that:
+          - vector_otlp_enrollment.stat.uid == 0
+          - vector_otlp_enrollment.stat.mode == '0600'
+          - ansible_facts.architecture == 'x86_64'
+
+    - name: Create Collector package directory
+      ansible.builtin.file:
+        path: /var/cache/vector-otlp
+        state: directory
+        mode: '0755'
+
+    - name: Download pinned Collector package
+      ansible.builtin.get_url:
+        url: https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.133.0/otelcol-contrib_0.133.0_linux_amd64.tar.gz
+        dest: /var/cache/vector-otlp/otelcol-contrib-0.133.0.tar.gz
+        checksum: sha256:5ffceed6310cba814cdbae857a3e58b6107ac5fe32295dd98db9e07efdb8f1ad
+        mode: '0644'
+
+    - name: Extract pinned Collector executable
+      ansible.builtin.unarchive:
+        src: /var/cache/vector-otlp/otelcol-contrib-0.133.0.tar.gz
+        dest: /var/cache/vector-otlp/
+        remote_src: true
+        include: [otelcol-contrib]
+        creates: /var/cache/vector-otlp/otelcol-contrib
+      when: not ansible_check_mode
+
+    - name: Install pinned Collector executable
+      ansible.builtin.copy:
+        src: /var/cache/vector-otlp/otelcol-contrib
+        dest: /usr/local/libexec/vector-otlp-collector
+        remote_src: true
+        mode: '0755'
+      register: vector_otlp_binary
+      when: not ansible_check_mode
+
+    - name: Install bridge launcher
+      ansible.builtin.copy:
+        src: vector-otlp-start
+        dest: /usr/local/libexec/vector-otlp-start
+        mode: '0755'
+      register: vector_otlp_launcher
+
+    - name: Install bridge service
+      ansible.builtin.copy:
+        src: vector-otlp.service
+        dest: /etc/systemd/system/vector-otlp.service
+        mode: '0644'
+      register: vector_otlp_unit
+
+    - name: Render bridge configuration
+      ansible.builtin.template:
+        src: otlp-bridge.yaml.j2
+        dest: /etc/vector/otlp-bridge.yaml
+        mode: '0644'
+      register: vector_otlp_config
+
+    - name: Start bridge before changing the Vector sinks
+      ansible.builtin.systemd_service:
+        name: vector-otlp.service
+        daemon_reload: "{{ vector_otlp_unit.changed }}"
+        enabled: true
+        state: >-
+          {{ 'restarted' if vector_otlp_binary.changed or vector_otlp_launcher.changed
+             or vector_otlp_unit.changed or vector_otlp_config.changed else 'started' }}
+      when: not ansible_check_mode
+
+    - name: Wait for the local log receiver
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 19392
+        timeout: 10
+      when: not ansible_check_mode

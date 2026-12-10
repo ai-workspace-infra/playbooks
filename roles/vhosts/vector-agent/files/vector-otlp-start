@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+import json, os, pathlib
+with (pathlib.Path(os.environ['CREDENTIALS_DIRECTORY']) / 'otlp.json').open() as f:
+    auth = json.load(f)
+os.environ.update(OBS_USER=auth['username'], OBS_PASSWORD=auth['password'])
+binary='/usr/local/libexec/vector-otlp-collector'
+os.execv(binary, [binary, '--config=/etc/vector/otlp-bridge.yaml'])
