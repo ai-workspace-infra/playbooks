@@ -1,7 +1,24 @@
 {% set node_static_configs = otel_prometheus_node_static_configs | mandatory('otel_prometheus_node_static_configs must be provided') %}
 {% set process_static_configs = otel_prometheus_process_static_configs | mandatory('otel_prometheus_process_static_configs must be provided') %}
 
+extensions:
+  zpages: {}
+  basicauth/obs_ingest:
+    client_auth:
+      username: "${env:OBS_INGEST_USERNAME}"
+      password: "${env:OBS_INGEST_PASSWORD}"
+  file_storage/obs_ingest_queue:
+    directory: "{{ otel_collector_queue_dir | default('/var/lib/otelcol/queue') }}"
+    create_directory: true
+    fsync: true
+
 receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
   prometheus:
     config:
       global:
@@ -43,32 +60,41 @@ processors:
     send_batch_size: 10000
     timeout: 10s
 
-extensions:
-  zpages: {}
-
 exporters:
-  otlphttp/openobserve:
-    endpoint: {{ otlp_endpoint | default('https://otel.svc.plus/api/default/') }}
-    headers:
-      Authorization: "{{ otlp_auth }}"
-  otlphttp/openobserve_journald:
-    endpoint: {{ otlp_endpoint | default('https://otel.svc.plus/api/default/') }}
-    headers:
-      Authorization: "{{ otlp_auth }}"
-      stream-name: journald
+  otlphttp/obs_ingest:
+    endpoint: "${env:OTEL_EXPORTER_OTLP_ENDPOINT}"
+    encoding: proto
+    compression: gzip
+    timeout: 15s
+    auth:
+      authenticator: basicauth/obs_ingest
+    sending_queue:
+      enabled: true
+      num_consumers: 2
+      queue_size: {{ otel_collector_queue_size | default(256) | int }}
+      storage: file_storage/obs_ingest_queue
+    retry_on_failure:
+      enabled: true
+      initial_interval: 2s
+      max_interval: 30s
+      max_elapsed_time: 0s
 
 service:
-  extensions: [zpages]
+  extensions: [zpages, basicauth/obs_ingest, file_storage/obs_ingest_queue]
   pipelines:
     metrics:
-      receivers: [prometheus]
+      receivers: [otlp, prometheus]
       processors: [resourcedetection/system, memory_limiter, batch]
-      exporters: [otlphttp/openobserve]
+      exporters: [otlphttp/obs_ingest]
     logs:
-      receivers: [filelog/std]
+      receivers: [otlp, filelog/std]
       processors: [resourcedetection/system, memory_limiter, batch]
-      exporters: [otlphttp/openobserve]
+      exporters: [otlphttp/obs_ingest]
     logs/journald:
       receivers: [journald]
       processors: [resourcedetection/system, memory_limiter, batch]
-      exporters: [otlphttp/openobserve_journald]
+      exporters: [otlphttp/obs_ingest]
+    traces:
+      receivers: [otlp]
+      processors: [resourcedetection/system, memory_limiter, batch]
+      exporters: [otlphttp/obs_ingest]

@@ -79,13 +79,48 @@
 #     - inventory_hostname in groups[group]
 #     - ansible_os_family == 'Debian'
 
-# === Configuration validation ===
-- name: Ensure OpenObserve authorization is provided
+# === Configuration validation & runtime credentials ===
+- name: Ensure otel-collector directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/otel-collector, owner: root, group: openobserve-agent, mode: '0750' }
+    - { path: "{{ otel_collector_queue_dir }}", owner: openobserve-agent, group: openobserve-agent, mode: '0750' }
+  when: inventory_hostname in groups[group]
+
+- name: Render runtime obs-ingest Basic Auth env file when provided
+  ansible.builtin.copy:
+    content: |
+      OBS_INGEST_USERNAME={{ obs_ingest_username }}
+      OBS_INGEST_PASSWORD={{ obs_ingest_password }}
+    dest: "{{ otel_collector_auth_env_file }}"
+    owner: root
+    group: openobserve-agent
+    mode: '0640'
+  no_log: true
+  when:
+    - inventory_hostname in groups[group]
+    - (obs_ingest_username | default('') | trim | length) > 0
+    - (obs_ingest_password | default('') | trim | length) > 0
+
+- name: Check protected runtime obs-ingest Basic Auth env file exists
+  ansible.builtin.stat:
+    path: "{{ otel_collector_auth_env_file }}"
+  register: otel_auth_env_stat
+  when: inventory_hostname in groups[group]
+
+- name: Require runtime obs-ingest Basic Auth env file without repo secrets
   ansible.builtin.assert:
     that:
-      - otlp_auth is defined
-      - otlp_auth | string | trim | length > 0
-    fail_msg: otlp_auth must be defined and non-empty for otel collector deployment
+      - otel_auth_env_stat.stat.exists | default(false)
+      - otel_auth_env_stat.stat.size | default(0) > 0
+    fail_msg: >-
+      {{ otel_collector_auth_env_file }} is missing; provision runtime credentials from
+      {{ otel_collector_vault_kv_path }} (OBS_INGEST_USERNAME/OBS_INGEST_PASSWORD).
   when: inventory_hostname in groups[group]
 
 - name: Deploy otel collector config

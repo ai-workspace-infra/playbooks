@@ -5,6 +5,10 @@ After=network.target network-online.target
 [Service]
 User=openobserve-agent
 Group=openobserve-agent
+StateDirectory=otelcol
+Environment=OTEL_EXPORTER_OTLP_ENDPOINT={{ otel_exporter_otlp_endpoint | default('https://obs-ingest.svc.plus/ingest/otlp') }}
+Environment=OTEL_EXPORTER_OTLP_PROTOCOL={{ otel_exporter_otlp_protocol | default('http/protobuf') }}
+EnvironmentFile={{ otel_collector_auth_env_file | default('/etc/otel-collector/obs-ingest-auth.env') }}
 ExecStart=/usr/local/bin/otelcol-contrib --config /etc/otel-config.yaml
 Restart=always
 RestartSec=10

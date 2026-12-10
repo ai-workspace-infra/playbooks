@@ -3,8 +3,10 @@
   become: true
   vars:
     group: web
-    otlp_endpoint: https://otel.svc.plus/api/default/
-    otlp_auth: "Basic cm9vdEBleGFtcGxlLmNvbTpRN01wRjZBTzZFelRjRjdJ"
+    otel_exporter_otlp_endpoint: "https://obs-ingest.svc.plus/ingest/otlp"
+    otel_exporter_otlp_protocol: "http/protobuf"
+    obs_ingest_username: "{{ lookup('ansible.builtin.env', 'OBS_INGEST_USERNAME') | default('', true) }}"
+    obs_ingest_password: "{{ lookup('ansible.builtin.env', 'OBS_INGEST_PASSWORD') | default('', true) }}"
     otel_prometheus_node_static_configs:
       - targets: ['172.31.2.33:9100']
         labels:
@@ -49,7 +51,5 @@
           group: web-system
           name: cn-homepage.svc.plus
           iid: '47.120.61.35'
-    exporters:
-      endpoint: https://otel.svc.plus/api/default/
   roles:
     - roles/vhosts/otel-collector/
