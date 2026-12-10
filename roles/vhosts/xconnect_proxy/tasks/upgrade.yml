@@ -3,7 +3,7 @@
   ansible.builtin.include_role:
     name: roles/vhosts/caddy
     tasks_from: upgrade_binary.yml
-  when: (agent_proxy_engine | default('fluxgate')) == 'caddy'
+  when: (agent_proxy_effective_engine | default(agent_proxy_engine | default('fluxgate'))) == 'caddy'
 
 - name: Apply agent-proxy and Xray binary upgrades
   ansible.builtin.meta: flush_handlers

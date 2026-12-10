@@ -76,13 +76,14 @@ class JournalRenderTests(unittest.TestCase):
             vector_observability_service_domain='edge.example.test',
             xhttp_monitoring_vault={'json': {'data': {'data': {'user': 'fixture', 'password': 'fixture'}}}})
         config = tomllib.loads(rendered)
-        for transport, port in [('xhttp', 8080), ('tcp', 8081)]:
-            self.assertEqual(config['sources'][f'xray_{transport}_metrics']['endpoints'],
-                             [f'http://127.0.0.1:{port}/scrape'])
-            self.assertIn(f'add_xray_{transport}_labels', config['sinks']['prometheus_remote']['inputs'])
-            labels = config['transforms'][f'add_xray_{transport}_labels']['source']
-            self.assertIn('.tags.instance = "node.example.test"', labels)
-            self.assertIn('.tags.host = "edge.example.test"', labels)
+        self.assertEqual(config['sources']['xray_xhttp_metrics']['endpoints'],
+                         ['http://127.0.0.1:8080/scrape'])
+        self.assertNotIn('xray_tcp_metrics', config['sources'])
+        self.assertIn('add_xray_xhttp_labels', config['sinks']['prometheus_remote']['inputs'])
+        self.assertNotIn('add_xray_tcp_labels', config['sinks']['prometheus_remote']['inputs'])
+        labels = config['transforms']['add_xray_xhttp_labels']['source']
+        self.assertIn('.tags.instance = "node.example.test"', labels)
+        self.assertIn('.tags.host = "edge.example.test"', labels)
         caddy_labels = config['transforms']['xhttp_caddy_labels']['source']
         self.assertIn('.tags.instance = "node.example.test"', caddy_labels)
         self.assertIn('.tags.host = "edge.example.test"', caddy_labels)

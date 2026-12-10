@@ -130,7 +130,9 @@
 - name: Auto-detect active proxy engine on host
   ansible.builtin.set_fact:
     vector_proxy_engine_effective: >-
-      {{ agent_proxy_engine
+      {{ agent_proxy_effective_engine
+         if (agent_proxy_effective_engine is defined and agent_proxy_effective_engine | trim | length > 0)
+         else agent_proxy_engine
          if (agent_proxy_engine is defined and agent_proxy_engine | trim | length > 0)
          else (lookup('ansible.builtin.env', 'AGENT_PROXY_ENGINE')
                if (lookup('ansible.builtin.env', 'AGENT_PROXY_ENGINE') | default('') | trim | length > 0)
