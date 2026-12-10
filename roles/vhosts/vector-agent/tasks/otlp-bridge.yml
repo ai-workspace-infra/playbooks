@@ -22,29 +22,33 @@
 
     - name: Create Collector package directory
       ansible.builtin.file:
-        path: /var/cache/vector-otlp
+        path: /var/cache/vector-otlp/0.133.0
         state: directory
-        mode: '0755'
+        owner: root
+        group: root
+        mode: '0700'
 
     - name: Download pinned Collector package
       ansible.builtin.get_url:
         url: https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.133.0/otelcol-contrib_0.133.0_linux_amd64.tar.gz
-        dest: /var/cache/vector-otlp/otelcol-contrib-0.133.0.tar.gz
+        dest: /var/cache/vector-otlp/0.133.0/otelcol-contrib-0.133.0.tar.gz
         checksum: sha256:5ffceed6310cba814cdbae857a3e58b6107ac5fe32295dd98db9e07efdb8f1ad
         mode: '0644'
 
     - name: Extract pinned Collector executable
       ansible.builtin.unarchive:
-        src: /var/cache/vector-otlp/otelcol-contrib-0.133.0.tar.gz
-        dest: /var/cache/vector-otlp/
+        src: /var/cache/vector-otlp/0.133.0/otelcol-contrib-0.133.0.tar.gz
+        dest: /var/cache/vector-otlp/0.133.0/
         remote_src: true
         include: [otelcol-contrib]
-        creates: /var/cache/vector-otlp/otelcol-contrib
+        owner: root
+        group: root
+        creates: /var/cache/vector-otlp/0.133.0/otelcol-contrib
       when: not ansible_check_mode
 
     - name: Install pinned Collector executable
       ansible.builtin.copy:
-        src: /var/cache/vector-otlp/otelcol-contrib
+        src: /var/cache/vector-otlp/0.133.0/otelcol-contrib
         dest: /usr/local/libexec/vector-otlp-collector
         remote_src: true
         mode: '0755'
