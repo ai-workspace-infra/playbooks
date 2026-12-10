@@ -1,0 +1,146 @@
+---
+- name: Locate the managed virtual entrypoints fragment
+  ansible.builtin.stat:
+    path: "{{ fluxgate_config_dir }}/conf.d/virtual-entrypoints.conf"
+  register: fluxgate_virtual_fragment
+
+- name: Validate the virtual DNS name to physical node mapping
+  ansible.builtin.assert:
+    that:
+      - fluxgate_virtual_entrypoints is mapping
+
+- name: Validate each virtual entrypoint mapping
+  ansible.builtin.assert:
+    that:
+      - item.key is string and item.key | length <= 253 and item.key is match(fluxgate_virtual_dns_pattern)
+      - item.value is string and item.value | length <= 253 and item.value is match(fluxgate_virtual_dns_pattern)
+      - item.value not in fluxgate_virtual_entrypoints
+  vars:
+    fluxgate_virtual_dns_pattern: '^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z'
+  loop: "{{ fluxgate_virtual_entrypoints | dict2items }}"
+
+- name: Select virtual entrypoints owned by this node
+  ansible.builtin.set_fact:
+    fluxgate_local_virtual_hosts: >-
+      {{ fluxgate_virtual_entrypoints | dict2items | selectattr('value', 'equalto', ansible_facts.fqdn)
+         | map(attribute='key') | sort }}
+
+- name: Reconcile the live virtual entrypoints fragment
+  when:
+    - not ansible_check_mode
+    - fluxgate_local_virtual_hosts | length > 0 or fluxgate_virtual_fragment.stat.exists
+  vars:
+    fluxgate_virtual_fragment_path: "{{ fluxgate_config_dir }}/conf.d/virtual-entrypoints.conf"
+    fluxgate_virtual_metrics_url: "http://{{ fluxgate_metrics_listen }}/metrics"
+  block:
+    - name: Read the running Fluxgate configuration fingerprint
+      ansible.builtin.uri:
+        url: "{{ fluxgate_virtual_metrics_url }}"
+        use_proxy: false
+        return_content: true
+      register: fluxgate_virtual_previous_metrics
+
+    - name: Check that the existing TLS certificate covers each alias
+      ansible.builtin.command:
+        argv: [openssl, x509, -in, "{{ fluxgate_tls_dir }}/agent-proxy.crt", -noout, -checkhost, "{{ item }}"]
+      register: fluxgate_virtual_tls_check
+      changed_when: false
+      failed_when: >-
+        fluxgate_virtual_tls_check.rc != 0 or
+        ('Hostname ' ~ item ~ ' does match certificate') not in fluxgate_virtual_tls_check.stdout
+      loop: "{{ fluxgate_local_virtual_hosts }}"
+
+    - name: Save the previous virtual entrypoints fragment
+      ansible.builtin.slurp:
+        src: "{{ fluxgate_virtual_fragment_path }}"
+      register: fluxgate_virtual_previous_fragment
+      when: fluxgate_virtual_fragment.stat.exists
+
+    - name: Apply the virtual entrypoints to Fluxgate
+      block:
+        - name: Render the dedicated virtual entrypoints fragment
+          ansible.builtin.template:
+            src: virtual-entrypoints.conf.j2
+            dest: "{{ fluxgate_virtual_fragment_path }}"
+            owner: root
+            group: root
+            mode: "0644"
+            validate: "{{ fluxgate_binary_dest }} validate --offline --config %s"
+          when: fluxgate_local_virtual_hosts | length > 0
+
+        - name: Remove the managed fragment when this node owns no aliases
+          ansible.builtin.file:
+            path: "{{ fluxgate_virtual_fragment_path }}"
+            state: absent
+          when: fluxgate_local_virtual_hosts | length == 0
+
+        - name: Validate the full configuration and read its fingerprint
+          ansible.builtin.command:
+            argv: ["{{ fluxgate_binary_dest }}", validate, --offline, --config, "{{ fluxgate_config_dir }}/Fluxgatefile"]
+          changed_when: false
+          register: fluxgate_virtual_candidate
+
+        - name: Check that each virtual host occurs once in the candidate configuration
+          ansible.builtin.assert:
+            that:
+              - >-
+                (fluxgate_virtual_candidate.stdout_lines | select('search', ' hosts=')
+                 | map('regex_replace', '^.* hosts=(.*) tls=.*$', '\\1')
+                 | join(',') | split(',') | map('trim') | select('equalto', item) | list | length) == 1
+          loop: "{{ fluxgate_local_virtual_hosts }}"
+
+        - name: Match the active configuration against the validated fingerprint
+          ansible.builtin.set_fact:
+            fluxgate_virtual_candidate_sha: "{{ fluxgate_virtual_candidate.stdout_lines[0] | regex_search('(?<=sha256=)[0-9a-f]{12}(?=$)') }}"
+
+        - name: Require an identifiable candidate configuration
+          ansible.builtin.assert:
+            that:
+              - fluxgate_virtual_candidate_sha is match('^[0-9a-f]{12}$')
+
+        - name: Hot reload the validated Fluxgate configuration
+          ansible.builtin.command:
+            argv: [systemctl, kill, --kill-whom=main, --signal=HUP, fluxgate.service]
+          when: >-
+            ('fluxgate_config_info{sha256="' ~ fluxgate_virtual_candidate_sha)
+            not in fluxgate_virtual_previous_metrics.content or
+            'fluxgate_config_reload_success 1' not in fluxgate_virtual_previous_metrics.content
+          register: fluxgate_virtual_reload
+          changed_when: true
+
+        - name: Wait for the running process to report the candidate fingerprint
+          ansible.builtin.uri:
+            url: "{{ fluxgate_virtual_metrics_url }}"
+            use_proxy: false
+            return_content: true
+          register: fluxgate_virtual_metrics
+          until:
+            - ('fluxgate_config_info{sha256="' ~ fluxgate_virtual_candidate_sha) in (fluxgate_virtual_metrics.content | default(''))
+            - "'fluxgate_config_reload_success 1' in (fluxgate_virtual_metrics.content | default(''))"
+          retries: 8
+          delay: 1
+      rescue:
+        - name: Restore the previous virtual entrypoints fragment
+          ansible.builtin.copy:
+            content: "{{ fluxgate_virtual_previous_fragment.content | b64decode }}"
+            dest: "{{ fluxgate_virtual_fragment_path }}"
+            owner: root
+            group: root
+            mode: "0644"
+          when: fluxgate_virtual_fragment.stat.exists
+
+        - name: Remove an unsuccessful new fragment
+          ansible.builtin.file:
+            path: "{{ fluxgate_virtual_fragment_path }}"
+            state: absent
+          when: not fluxgate_virtual_fragment.stat.exists
+
+        - name: Reload the restored configuration if the candidate was signaled
+          ansible.builtin.command:
+            argv: [systemctl, kill, --kill-whom=main, --signal=HUP, fluxgate.service]
+          when: fluxgate_virtual_reload is defined and fluxgate_virtual_reload is changed
+          changed_when: true
+
+        - name: Report that virtual entrypoint convergence failed
+          ansible.builtin.fail:
+            msg: "Fluxgate virtual entrypoints did not converge at '{{ ansible_failed_task.name }}'. The previous fragment was restored."

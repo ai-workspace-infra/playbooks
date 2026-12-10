@@ -1,0 +1,28 @@
+---
+- name: Converge Fluxgate virtual entrypoints
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+  vars:
+    fluxgate_gitops_declaration_file: >-
+      {{
+        gitops_declaration_file
+        | default(lookup('ansible.builtin.env', 'XCONNECT_GITOPS_CONFIG'), true)
+        | default(
+            (lookup('ansible.builtin.env', 'GITOPS_CHECKOUT_DIR') | default('/var/lib/ansible-pull/gitops', true))
+            ~ '/topology/'
+            ~ (lookup('ansible.builtin.env', 'DEPLOY_ENV') | default('prod', true))
+            ~ '/selfhost/xconnect-regional-pools.yaml',
+            true
+          )
+      }}
+    fluxgate_virtual_topology: "{{ lookup('ansible.builtin.file', fluxgate_gitops_declaration_file) | from_yaml }}"
+    fluxgate_virtual_entrypoints: >-
+      {{ fluxgate_virtual_topology.spec.fluxgate_virtual_entrypoints | default({}) }}
+    xconnect_node_maintenance: "{{ fluxgate_virtual_topology.spec.node_maintenance | default({}) }}"
+  tasks:
+    - name: Reconcile virtual host aliases for this node
+      ansible.builtin.include_role:
+        name: vhosts/fluxgate
+        tasks_from: virtual_entrypoints
