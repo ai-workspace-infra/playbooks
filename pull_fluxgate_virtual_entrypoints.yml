@@ -21,7 +21,27 @@
     fluxgate_virtual_entrypoints: >-
       {{ fluxgate_virtual_topology.spec.fluxgate_virtual_entrypoints | default({}) }}
     xconnect_node_maintenance: "{{ fluxgate_virtual_topology.spec.node_maintenance | default({}) }}"
+    fluxgate_node_version: >-
+      {{ (fluxgate_virtual_topology.spec.fluxgate_node_versions | default({})).get(ansible_facts.fqdn, '') }}
   tasks:
+    - name: Verify the Fluxgate service identity before applying a node version pin
+      ansible.builtin.command: systemctl show fluxgate.service --property=User --value
+      register: fluxgate_service_user
+      changed_when: false
+      failed_when: >-
+        fluxgate_service_user.rc != 0 or
+        (fluxgate_service_user.stdout | trim) in ['', 'root', '0']
+      when: fluxgate_node_version | length > 0
+
+    - name: Install the Fluxgate release declared for this node
+      ansible.builtin.include_role:
+        name: vhosts/fluxgate
+        tasks_from: install
+      vars:
+        fluxgate_version: "{{ fluxgate_node_version }}"
+        fluxgate_manage_service_unit: false
+      when: fluxgate_node_version | length > 0
+
     - name: Reconcile virtual host aliases for this node
       ansible.builtin.include_role:
         name: vhosts/fluxgate

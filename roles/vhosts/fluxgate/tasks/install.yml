@@ -130,6 +130,7 @@
     group: root
     mode: "0644"
   become: true
+  when: fluxgate_manage_service_unit | default(true) | bool
   notify:
     - Reload systemd
     - Restart fluxgate
