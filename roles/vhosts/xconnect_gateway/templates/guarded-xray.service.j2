@@ -1,0 +1,14 @@
+[Unit]
+Description=XConnect guarded Gateway Xray
+After=network-online.target
+ConditionPathExists=/sys/class/net/{{ xconnect_gateway_host_guard.interface }}
+[Service]
+DynamicUser=yes
+RuntimeDirectory=xconnect-gateway
+RuntimeDirectoryMode=0750
+LoadCredential=xray.json:{{ xconnect_gateway_state_dir }}/runtime/xray.json
+ExecStart={{ xconnect_gateway_xray_binary_path }} run -config ${CREDENTIALS_DIRECTORY}/xray.json
+NoNewPrivileges=yes
+ProtectHome=yes
+Restart=on-failure
+RestartSec=5

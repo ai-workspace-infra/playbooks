@@ -147,7 +147,7 @@
 
 - name: Install Gateway Xray systemd service
   ansible.builtin.template:
-    src: xconnect-gateway-xray.service.j2
+    src: "{{ (xconnect_gateway_host_guard is defined) | ternary('guarded-xray.service.j2', 'xconnect-gateway-xray.service.j2') }}"
     dest: /etc/systemd/system/xconnect-gateway-xray.service
     owner: root
     group: root
