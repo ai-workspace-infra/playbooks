@@ -154,8 +154,8 @@ def validate_role(name: str, role: dict, policies: dict, policy_paths: dict) -> 
     if role.get("token_type") != "batch":
         raise ValueError("short-lived batch identity required")
     ttl_pair = (role.get("token_ttl"), role.get("token_max_ttl"))
-    if ttl_pair not in {("30m", "30m"), ("1h", "1h")}:
-        raise ValueError("JWT TTL must be 30m or 1h with a matching maximum")
+    if ttl_pair not in {("20m", "20m"), ("30m", "30m"), ("1h", "1h")}:
+        raise ValueError("JWT TTL must be 20m, 30m or 1h with a matching maximum")
     if role.get("token_explicit_max_ttl", role.get("token_max_ttl")) != role.get("token_max_ttl"):
         raise ValueError("explicit maximum TTL must match the role maximum")
     policy_names = role.get("token_policies")
@@ -164,14 +164,14 @@ def validate_role(name: str, role: dict, policies: dict, policy_paths: dict) -> 
         raise ValueError("all referenced policies must come from the selected GitOps commit")
 
     refs = claims["ref"] if isinstance(claims["ref"], list) else [claims["ref"]]
-    is_prod = claims.get("environment") == "prod" or name.endswith("-prod") or "-prod-" in name
+    is_prod = claims.get("environment") in {"prod", "production"} or name.endswith("-prod") or "-prod-" in name
     if is_prod and refs == ["refs/heads/main"]:
-        if (claims.get("environment") != "prod"
+        if (claims.get("environment") not in {"prod", "production"}
                 or claims.get("ref_protected") not in (True, "true")
-                or ttl_pair != ("30m", "30m")
+                or ttl_pair not in {("20m", "20m"), ("30m", "30m")}
                 or any("*" in item or not item.endswith("@refs/heads/main") for item in workflows)
                 or any(not policy_is_exact_read_only(policies[policy]) for policy in policy_names)):
-            raise ValueError("PROD main roles require a protected exact workflow, 30m TTL and exact read-only policies")
+            raise ValueError("PROD main roles require a protected exact workflow, TTL at most 30m and exact read-only policies")
         for policy in policy_names:
             for path in policy_paths[policy]:
                 if path.get("capabilities") != ["read"] or "*" in path.get("path", "") or "+" in path.get("path", ""):
@@ -196,6 +196,8 @@ def equivalent(actual, desired):
             return 3600
         if value == "30m":
             return 1800
+        if value == "20m":
+            return 1200
         if isinstance(value, list):
             return sorted(value)
         return value

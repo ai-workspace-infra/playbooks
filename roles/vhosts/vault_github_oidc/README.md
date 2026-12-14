@@ -31,7 +31,7 @@ GitHub issuer, Vault audience, exact repository/workflow/ref bindings, batch
 tokens, and no default policy. Production release roles remain limited to
 stable `v*` tags or protected `release/v*` branches. A protected production
 `main` role is accepted only with an exact workflow/ref, protected `prod`
-environment, a 30-minute TTL, and policies containing exact paths with
+environment (`prod` or `production`), a 20- or 30-minute TTL, and policies containing exact paths with
 `read` capability only. Other production `main` roles are rejected.
 
 Vault must reach GitHub discovery/JWKS over verified HTTPS. DNS/network policy

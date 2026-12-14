@@ -114,6 +114,13 @@ class WorkloadIdentityGuards(unittest.TestCase):
         with self.assertRaises(ValueError):
             module.resolve(self.config(role))
 
+    def test_accepts_production_environment_with_twenty_minute_token(self):
+        role = main_role()
+        role['bound_claims']['environment'] = 'production'
+        role['token_ttl'] = role['token_max_ttl'] = role['token_explicit_max_ttl'] = '20m'
+        module.resolve(self.config(role))
+        self.assertTrue(module.equivalent({'token_ttl': 1200}, {'token_ttl': '20m'}))
+
     def test_rejects_prod_main_workflow_wildcard(self):
         role = main_role()
         role['bound_claims']['workflow_ref'] = 'ai-workspace-infra/Platform-Orchestrator/.github/workflows/*@refs/heads/main'
