@@ -8,6 +8,9 @@ Type=oneshot
 Environment="PATH={{ xconnect_gateway_xray_binary_path | dirname }}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 Environment="XCONNECT_GATEWAY_FRONTEND={{ xconnect_gateway_frontend }}"
 Environment="XCONNECT_GATEWAY_LISTEN_SOCKET={{ xconnect_gateway_listen_socket }}"
+{% if xconnect_gateway_host_guard is defined %}
+ExecStartPre=/usr/local/sbin/xconnect-host-guard
+{% endif %}
 ExecStart={{ xconnect_gateway_binary_path }} up --state-dir {{ xconnect_gateway_state_dir }} --tls-cert {{ xconnect_gateway_tls_cert_path }} --tls-key {{ xconnect_gateway_tls_key_path }} --frontend {{ xconnect_gateway_frontend }} --listen-socket {{ xconnect_gateway_listen_socket }}
 ExecStartPost=/bin/systemctl restart xconnect-gateway-xray.service
 {% if xconnect_gateway_dns_enabled | bool %}
