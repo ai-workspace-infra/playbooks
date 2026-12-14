@@ -1,0 +1,48 @@
+#!/bin/bash
+set -euo pipefail
+{% set g = xconnect_gateway_host_guard %}
+iface={{ g.interface | quote }}
+src={{ g.source | quote }}
+dst={{ g.destination | quote }}
+ports={{ g.tcp | join(',') | quote }}
+d={{ xconnect_gateway_state_dir | quote }}
+cd "$d"
+umask 077
+jq -e '.gateway_id == "{{ xconnect_gateway_id }}" and .network_id == "{{ xconnect_gateway_network_id }}"' state.json >/dev/null
+tmp=$(mktemp -d "$d/.verify.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+jq '.controller="{{ xconnect_gateway_sync_origin }}"' state.json > "$tmp/state.json"
+xconnect-gateway sync --state-dir "$tmp" --frontend {{ xconnect_gateway_frontend | quote }} --listen-socket {{ xconnect_gateway_listen_socket | quote }}
+jq -e --arg iface "$iface" --arg src "$src/32" --arg dst "$dst/32" '
+.interface_name==$iface and .address==$src and .listen_port==51820 and
+(.peers|length)==1 and .peers[0].device_id=="{{ g.device }}" and .peers[0].allowed_ips==$dst
+' "$tmp/runtime/signed-config.json" >/dev/null
+iptables-restore --wait --noflush <<RULES
+*filter
+:XC_HK_OUT - [0:0]
+:XC_HK_IN - [0:0]
+-F XC_HK_OUT
+-F XC_HK_IN
+-A XC_HK_OUT -s $src -d $dst -p tcp -m multiport --dports $ports -j ACCEPT
+-A XC_HK_OUT -s $src -d $dst -p icmp --icmp-type {{ g.icmp }} -j ACCEPT
+-A XC_HK_OUT -j DROP
+-A XC_HK_IN -s $dst -d $src -m conntrack --ctstate ESTABLISHED -j ACCEPT
+-A XC_HK_IN -j DROP
+COMMIT
+RULES
+ensure_rule() {
+  local chain=$1
+  shift
+  iptables -w -C "$chain" "$@" 2>/dev/null || iptables -w -I "$chain" 1 "$@"
+}
+ensure_rule OUTPUT -o "$iface" -j XC_HK_OUT
+ensure_rule INPUT -i "$iface" -j XC_HK_IN
+ensure_rule INPUT ! -i lo -p udp --dport 51820 -j DROP
+ensure_rule FORWARD -i "$iface" -j DROP
+ensure_rule FORWARD -o "$iface" -j DROP
+ip6tables -w -C INPUT ! -i lo -p udp --dport 51820 -j DROP 2>/dev/null || ip6tables -w -I INPUT 1 ! -i lo -p udp --dport 51820 -j DROP
+mv "$tmp/state.json" state.json
+jq -e '.policy.default_action=="deny" and (.policy.rules|length)==2 and
+ all(.policy.rules[]; .action=="allow" and .source_devices==["{{ xconnect_gateway_id }}"] and .destination_devices==["{{ g.device }}"] and
+ ((.protocols==["tcp"] and .ports=={{ g.tcp | to_json }}) or (.protocols==["icmp"] and (.ports|length)==0))) and
+ ([.policy.rules[].protocols[]]|sort)==["icmp","tcp"]' "$tmp/runtime/signed-config.json" >/dev/null

@@ -131,6 +131,20 @@
       no_log: true
   when: not (xconnect_gateway_enrolled | default(false) | bool)
 
+- name: Install host traffic guard for explicitly scoped Gateways
+  ansible.builtin.template:
+    src: host-guard.sh.j2
+    dest: /usr/local/sbin/xconnect-host-guard
+    mode: '0700'
+    owner: root
+    group: root
+    validate: /bin/bash -n %s
+  when: xconnect_gateway_host_guard is defined
+
+- name: Verify enrolled peer and restrict locally originated traffic before activation
+  ansible.builtin.command: /usr/local/sbin/xconnect-host-guard
+  when: xconnect_gateway_host_guard is defined
+
 - name: Install Gateway Xray systemd service
   ansible.builtin.template:
     src: xconnect-gateway-xray.service.j2
