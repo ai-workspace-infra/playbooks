@@ -71,6 +71,8 @@ class WorkloadIdentityGuards(unittest.TestCase):
         self.assertIn("'token' not in vault_github_oidc_request", validate['ansible.builtin.assert']['that'])
         self.assertIn("lookup('env', 'VAULT_TOKEN')", reconcile['ansible.builtin.command']['stdin'])
         self.assertNotIn('vault_github_oidc_request.token', reconcile['ansible.builtin.command']['stdin'])
+        self.assertIn("'gitops': {", reconcile['ansible.builtin.command']['stdin'])
+        self.assertIn("'root': vault_github_oidc_request.gitops_root", reconcile['ansible.builtin.command']['stdin'])
 
     def config(self, role, policy_doc=None, role_name=None):
         directory = tempfile.TemporaryDirectory()
