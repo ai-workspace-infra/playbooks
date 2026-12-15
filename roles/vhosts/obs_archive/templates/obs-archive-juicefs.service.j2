@@ -1,0 +1,23 @@
+[Unit]
+Description=JuiceFS mount for observability archive
+Wants=network-online.target
+After=network-online.target
+AssertPathExists={{ obs_archive_bootstrap_cred }}
+{% if obs_archive_meta_url.startswith('sqlite3://') %}
+AssertPathExists={{ obs_archive_meta_url | regex_replace('^sqlite3://', '') }}
+{% endif %}
+
+[Service]
+Type=simple
+Environment=AWS_CONFIG_FILE={{ obs_archive_aws_config_file }}
+Environment=AWS_EC2_METADATA_DISABLED=true
+ExecStartPre=/bin/mkdir -p {{ obs_archive_mount_point }} {{ obs_archive_jfs_cache_dir }}
+ExecStart=/usr/local/bin/juicefs mount --foreground --cache-dir={{ obs_archive_jfs_cache_dir }} --cache-size={{ obs_archive_jfs_cache_size_mb }} --buffer-size={{ obs_archive_jfs_buffer_size_mb }}{% if obs_archive_jfs_writeback | bool %} --writeback --upload-delay={{ obs_archive_jfs_upload_delay }}{% endif %} --max-uploads={{ obs_archive_jfs_max_uploads }}{% if obs_archive_jfs_cache_large_write | bool %} --cache-large-write{% endif %} --cache-eviction={{ obs_archive_jfs_cache_eviction }} --cache-expire={{ obs_archive_jfs_cache_expire }} --attr-cache={{ obs_archive_jfs_attr_cache }} --entry-cache={{ obs_archive_jfs_entry_cache }} --dir-entry-cache={{ obs_archive_jfs_dir_entry_cache }} --open-cache={{ obs_archive_jfs_open_cache }}{% if obs_archive_jfs_readdir_cache | bool %} --readdir-cache{% endif %} --prefetch={{ obs_archive_jfs_prefetch }} -o allow_other,default_permissions {{ obs_archive_meta_url }} {{ obs_archive_mount_point }}
+ExecStartPost=/bin/sh -c 'for i in $(seq 1 40); do mountpoint -q {{ obs_archive_mount_point }} && exit 0; sleep 0.25; done; exit 1'
+ExecStop=/usr/local/bin/juicefs umount {{ obs_archive_mount_point }}
+TimeoutStopSec=90s
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

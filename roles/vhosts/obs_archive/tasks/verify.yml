@@ -1,0 +1,32 @@
+---
+- name: Verify JuiceFS FUSE mount is active on archive mountpoint
+  ansible.builtin.command:
+    argv: [findmnt, -n, -o, FSTYPE, --mountpoint, "{{ obs_archive_mount_point }}"]
+  changed_when: false
+  register: obs_archive_verify_mount
+  failed_when: obs_archive_verify_mount.rc != 0 or obs_archive_verify_mount.stdout != 'fuse.juicefs'
+
+- name: Wait for enabled archive HTTP loopback listeners
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ item }}"
+    timeout: 20
+  loop: >-
+    {{
+      ([obs_archive_ingest_port] if (obs_archive_ingest_enabled | bool) else [])
+      + ([obs_archive_reader_port] if (obs_archive_reader_enabled | bool) else [])
+    }}
+
+- name: Verify anonymous requests to archive HTTPS endpoints are rejected with 401
+  ansible.builtin.uri:
+    url: "https://{{ item.domain }}/{{ item.path }}"
+    method: "{{ item.method }}"
+    validate_certs: true
+    status_code: [401]
+  loop: >-
+    {{
+      ([{'domain': obs_archive_ingest_domain, 'path': 'ingest/otlp', 'method': 'POST'}] if (obs_archive_ingest_enabled | bool) else [])
+      + ([{'domain': obs_archive_reader_domain, 'path': 'healthz', 'method': 'GET'}] if (obs_archive_reader_enabled | bool) else [])
+    }}
+  loop_control:
+    label: "{{ item.domain }}"

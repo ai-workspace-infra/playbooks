@@ -1,0 +1,29 @@
+---
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart obs-archive-juicefs
+  ansible.builtin.systemd:
+    name: obs-archive-juicefs.service
+    state: restarted
+    daemon_reload: true
+
+- name: Restart obs-ingest-receiver
+  ansible.builtin.systemd:
+    name: obs-ingest-receiver.service
+    state: restarted
+    daemon_reload: true
+  when: obs_archive_ingest_enabled | bool
+
+- name: Restart obs-archive-reader
+  ansible.builtin.systemd:
+    name: obs-archive-reader.service
+    state: restarted
+    daemon_reload: true
+  when: obs_archive_reader_enabled | bool
+
+- name: Reload fluxgate
+  ansible.builtin.systemd:
+    name: fluxgate.service
+    state: reloaded

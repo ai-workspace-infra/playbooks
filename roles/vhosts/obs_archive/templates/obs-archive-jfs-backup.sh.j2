@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+mkdir -p {{ obs_archive_meta_dir }}/backups
+ts=$(date -u +%Y%m%dT%H%M%SZ)
+/usr/local/bin/juicefs dump {{ obs_archive_meta_url }} "{{ obs_archive_meta_dir }}/backups/meta-${ts}.json.gz"
+find {{ obs_archive_meta_dir }}/backups -name "meta-*.json.gz" -mtime +{{ obs_archive_backup_retention_days }} -delete

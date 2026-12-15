@@ -1,0 +1,143 @@
+---
+- name: Extract JuiceFS release archive
+  ansible.builtin.unarchive:
+    src: "{{ obs_archive_cache_archive_dir }}/jfs-{{ obs_archive_jfs_sha256 }}.tar.gz"
+    dest: "{{ obs_archive_cache_archive_dir }}/jfs-{{ obs_archive_jfs_sha256 }}"
+    remote_src: true
+
+- name: Extract victoria-archive-otlp release archive
+  ansible.builtin.unarchive:
+    src: "{{ obs_archive_cache_archive_dir }}/otlp-{{ obs_archive_otlp_sha256 }}.tar.gz"
+    dest: "{{ obs_archive_cache_archive_dir }}/otlp-{{ obs_archive_otlp_sha256 }}"
+    remote_src: true
+
+- name: Install JuiceFS binary
+  ansible.builtin.copy:
+    src: "{{ obs_archive_cache_archive_dir }}/jfs-{{ obs_archive_jfs_sha256 }}/juicefs"
+    dest: /usr/local/bin/juicefs
+    owner: root
+    group: root
+    mode: "0755"
+    remote_src: true
+  notify: Restart obs-archive-juicefs
+
+- name: Install victoria-archive-otlp binary
+  ansible.builtin.copy:
+    src: "{{ obs_archive_cache_archive_dir }}/otlp-{{ obs_archive_otlp_sha256 }}/victoria-archive-otlp"
+    dest: /usr/local/libexec/victoria-archive-otlp
+    owner: root
+    group: root
+    mode: "0755"
+    remote_src: true
+  notify:
+    - Restart obs-ingest-receiver
+    - Restart obs-archive-reader
+
+- name: Render JuiceFS mount service unit
+  ansible.builtin.template:
+    src: obs-archive-juicefs.service.j2
+    dest: /etc/systemd/system/obs-archive-juicefs.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart obs-archive-juicefs
+
+- name: Render OTLP ingest receiver service unit
+  ansible.builtin.template:
+    src: obs-ingest-receiver.service.j2
+    dest: /etc/systemd/system/obs-ingest-receiver.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: obs_archive_ingest_enabled | bool
+  notify: Restart obs-ingest-receiver
+
+- name: Render archive reader service unit
+  ansible.builtin.template:
+    src: obs-archive-reader.service.j2
+    dest: /etc/systemd/system/obs-archive-reader.service
+    owner: root
+    group: root
+    mode: "0644"
+  when: obs_archive_reader_enabled | bool
+  notify: Restart obs-archive-reader
+
+- name: Install JuiceFS SQLite metadata backup script and timer
+  when:
+    - obs_archive_backup_enabled | bool
+    - obs_archive_sqlite_meta | bool
+  block:
+    - name: Render metadata backup script
+      ansible.builtin.template:
+        src: obs-archive-jfs-backup.sh.j2
+        dest: /usr/local/libexec/obs-archive-jfs-backup
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Render metadata backup service unit
+      ansible.builtin.template:
+        src: obs-archive-jfs-backup.service.j2
+        dest: /etc/systemd/system/obs-archive-jfs-backup.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd daemon
+
+    - name: Render metadata backup timer unit
+      ansible.builtin.template:
+        src: obs-archive-jfs-backup.timer.j2
+        dest: /etc/systemd/system/obs-archive-jfs-backup.timer
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd daemon
+
+- name: Render Fluxgate archive site fragments
+  ansible.builtin.template:
+    src: fluxgate-site.conf.j2
+    dest: "/etc/fluxgate/conf.d/{{ item.domain }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: >-
+    {{
+      ([{'domain': obs_archive_ingest_domain, 'cert': obs_archive_ingest_tls_cert, 'key': obs_archive_ingest_tls_key, 'port': obs_archive_ingest_port}] if (obs_archive_ingest_enabled | bool) else [])
+      + ([{'domain': obs_archive_reader_domain, 'cert': obs_archive_reader_tls_cert, 'key': obs_archive_reader_tls_key, 'port': obs_archive_reader_port}] if (obs_archive_reader_enabled | bool) else [])
+    }}
+  loop_control:
+    label: "{{ item.domain }}"
+  notify: Reload fluxgate
+
+- name: Flush handlers before enabling and verifying services
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure JuiceFS mount service is enabled and running
+  ansible.builtin.systemd:
+    name: obs-archive-juicefs.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Ensure OTLP ingest receiver service is enabled and running
+  ansible.builtin.systemd:
+    name: obs-ingest-receiver.service
+    enabled: true
+    state: started
+  when: obs_archive_ingest_enabled | bool
+
+- name: Ensure archive reader service is enabled and running
+  ansible.builtin.systemd:
+    name: obs-archive-reader.service
+    enabled: true
+    state: started
+  when: obs_archive_reader_enabled | bool
+
+- name: Ensure SQLite metadata backup timer is enabled and running
+  ansible.builtin.systemd:
+    name: obs-archive-jfs-backup.timer
+    enabled: true
+    state: started
+  when:
+    - obs_archive_backup_enabled | bool
+    - obs_archive_sqlite_meta | bool

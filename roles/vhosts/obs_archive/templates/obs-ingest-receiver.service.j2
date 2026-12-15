@@ -1,0 +1,23 @@
+[Unit]
+Description=Victoria telemetry archive receiver (native Basic Auth, JuiceFS)
+BindsTo=obs-archive-juicefs.service
+After=obs-archive-juicefs.service
+
+[Service]
+User={{ obs_archive_service_user }}
+Group={{ obs_archive_service_group }}
+LoadCredentialEncrypted=auth.yaml:{{ obs_archive_ingest_auth_cred }}
+ExecStart=/usr/local/libexec/victoria-archive-otlp -mode=ingest -port={{ obs_archive_ingest_port }} -concurrency={{ obs_archive_ingest_concurrency }} -mount={{ obs_archive_mount_point }} -auth-config=%d/auth.yaml
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths={{ obs_archive_mount_point }}
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

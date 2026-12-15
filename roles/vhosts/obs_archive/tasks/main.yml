@@ -1,0 +1,183 @@
+---
+- name: Decommission observability archive stack on old host
+  when: obs_archive_decommission | bool
+  ansible.builtin.include_tasks: decommission.yml
+
+- name: Converge observability archive stack
+  when:
+    - obs_archive_enabled | bool
+    - not (obs_archive_decommission | bool)
+  vars:
+    obs_archive_domain_pattern: '^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$'
+    obs_archive_sqlite_meta: "{{ obs_archive_meta_url.startswith('sqlite3://') }}"
+    obs_archive_sqlite_db_path: "{{ obs_archive_meta_url | regex_replace('^sqlite3://', '') }}"
+  block:
+    - name: Require explicit target, pinned binaries, and S3-cost-safe parameters
+      ansible.builtin.assert:
+        that:
+          - obs_archive_target | length > 0
+          - obs_archive_target == ansible_facts.fqdn
+          - ansible_facts.os_family == 'Debian'
+          - ansible_facts.architecture == 'x86_64'
+          - obs_archive_ingest_enabled | bool or obs_archive_reader_enabled | bool
+          - not (obs_archive_ingest_enabled | bool) or (obs_archive_ingest_domain is match(obs_archive_domain_pattern))
+          - not (obs_archive_reader_enabled | bool) or (obs_archive_reader_domain is match(obs_archive_domain_pattern))
+          - obs_archive_jfs_url is match('^https://')
+          - obs_archive_jfs_sha256 is match('^[0-9a-f]{64}$')
+          - obs_archive_otlp_url is match('^https://')
+          - obs_archive_otlp_sha256 is match('^[0-9a-f]{64}$')
+          - (obs_archive_jfs_cache_size_mb | int) >= 256
+          - (obs_archive_jfs_buffer_size_mb | int) >= 32
+          - (obs_archive_jfs_max_uploads | int) >= 1
+          - (obs_archive_ingest_concurrency | int) >= 1
+        fail_msg: "Missing or invalid obs_archive inputs for host {{ ansible_facts.fqdn }}"
+
+    - name: Verify TLS certificate and key prerequisites when endpoints are enabled
+      ansible.builtin.assert:
+        that:
+          - not (obs_archive_ingest_enabled | bool) or ((obs_archive_ingest_tls_cert | length > 0) and (obs_archive_ingest_tls_key | length > 0))
+          - not (obs_archive_reader_enabled | bool) or ((obs_archive_reader_tls_cert | length > 0) and (obs_archive_reader_tls_key | length > 0))
+        fail_msg: "TLS certificate and key paths are required for enabled obs_archive endpoints"
+
+    - name: Build required protected file list
+      ansible.builtin.set_fact:
+        obs_archive_protected_files: >-
+          {{
+            [obs_archive_bootstrap_cred, obs_archive_aws_config_file]
+            + ([obs_archive_ingest_auth_cred, obs_archive_ingest_tls_key] if (obs_archive_ingest_enabled | bool) else [])
+            + ([obs_archive_reader_auth_cred, obs_archive_reader_tls_key] if (obs_archive_reader_enabled | bool) else [])
+          }}
+        obs_archive_required_files: >-
+          {{
+            [obs_archive_bootstrap_cred, obs_archive_aws_config_file, '/etc/fluxgate/Fluxgatefile']
+            + ([obs_archive_sqlite_db_path] if obs_archive_sqlite_meta else [])
+            + ([obs_archive_ingest_auth_cred, obs_archive_ingest_tls_cert, obs_archive_ingest_tls_key] if (obs_archive_ingest_enabled | bool) else [])
+            + ([obs_archive_reader_auth_cred, obs_archive_reader_tls_cert, obs_archive_reader_tls_key] if (obs_archive_reader_enabled | bool) else [])
+          }}
+
+    - name: Inspect required encrypted credentials, metadata, and TLS files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop: "{{ obs_archive_required_files | unique }}"
+      register: obs_archive_prerequisites
+
+    - name: Assert prerequisites are root-owned and secrets/keys are mode 0600
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists | default(false)
+          - item.stat.isreg | default(false)
+          - item.stat.uid | default(-1) == 0
+          - item.stat.size | default(0) > 0
+          - item.item not in obs_archive_protected_files or item.stat.mode | default('') == '0600'
+        fail_msg: "Missing or unsafe obs_archive prerequisite {{ item.item }}"
+      loop: "{{ obs_archive_prerequisites.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Confirm Fluxgate is active before configuring archive sites
+      ansible.builtin.command:
+        argv: [systemctl, is-active, fluxgate.service]
+      check_mode: false
+      changed_when: false
+
+    - name: Verify TLS certificate chains, hostnames, and key pairs
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          openssl verify -untrusted {{ item.cert | quote }} -verify_hostname {{ item.domain | quote }} {{ item.cert | quote }}
+          cert_key=$(openssl x509 -in {{ item.cert | quote }} -pubkey -noout)
+          ingress_key=$(openssl pkey -in {{ item.key | quote }} -pubout)
+          test "$cert_key" = "$ingress_key"
+      check_mode: false
+      changed_when: false
+      loop: >-
+        {{
+          ([{'domain': obs_archive_ingest_domain, 'cert': obs_archive_ingest_tls_cert, 'key': obs_archive_ingest_tls_key}] if (obs_archive_ingest_enabled | bool) else [])
+          + ([{'domain': obs_archive_reader_domain, 'cert': obs_archive_reader_tls_cert, 'key': obs_archive_reader_tls_key}] if (obs_archive_reader_enabled | bool) else [])
+        }}
+      loop_control:
+        label: "{{ item.domain }}"
+
+    - name: Install FUSE and verification packages
+      ansible.builtin.apt:
+        name: [fuse3, curl, sqlite3]
+        state: present
+
+    - name: Create non-privileged archive group
+      ansible.builtin.group:
+        name: "{{ obs_archive_service_group }}"
+        system: true
+
+    - name: Create non-privileged archive user
+      ansible.builtin.user:
+        name: "{{ obs_archive_service_user }}"
+        group: "{{ obs_archive_service_group }}"
+        shell: /usr/sbin/nologin
+        system: true
+        create_home: false
+
+    - name: Create protected archive directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - {path: "{{ obs_archive_cache_archive_dir }}", mode: "0700"}
+        - {path: "{{ obs_archive_cache_archive_dir }}/jfs-{{ obs_archive_jfs_sha256 }}", mode: "0700"}
+        - {path: "{{ obs_archive_cache_archive_dir }}/otlp-{{ obs_archive_otlp_sha256 }}", mode: "0700"}
+        - {path: "{{ obs_archive_meta_dir }}", mode: "0755"}
+        - {path: "{{ obs_archive_meta_dir }}/backups", mode: "0700"}
+        - {path: "{{ obs_archive_jfs_cache_dir }}", mode: "0700"}
+
+    - name: Detect existing mount on archive mountpoint
+      ansible.builtin.command:
+        argv: [findmnt, -n, -o, FSTYPE, --mountpoint, "{{ obs_archive_mount_point }}"]
+      check_mode: false
+      changed_when: false
+      failed_when: obs_archive_mount_probe.rc not in [0, 1]
+      register: obs_archive_mount_probe
+
+    - name: Require fuse.juicefs if archive mountpoint is already mounted
+      ansible.builtin.assert:
+        that: obs_archive_mount_probe.rc == 1 or obs_archive_mount_probe.stdout == 'fuse.juicefs'
+        fail_msg: "Unexpected filesystem mounted at {{ obs_archive_mount_point }}: {{ obs_archive_mount_probe.stdout }}"
+
+    - name: Create root-owned mountpoint directory when unmounted
+      ansible.builtin.file:
+        path: "{{ obs_archive_mount_point }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: obs_archive_mount_probe.rc == 1
+
+    - name: Download SHA-256 verified archive packages
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        checksum: "sha256:{{ item.sha256 }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - url: "{{ obs_archive_jfs_url }}"
+          sha256: "{{ obs_archive_jfs_sha256 }}"
+          dest: "{{ obs_archive_cache_archive_dir }}/jfs-{{ obs_archive_jfs_sha256 }}.tar.gz"
+        - url: "{{ obs_archive_otlp_url }}"
+          sha256: "{{ obs_archive_otlp_sha256 }}"
+          dest: "{{ obs_archive_cache_archive_dir }}/otlp-{{ obs_archive_otlp_sha256 }}.tar.gz"
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: Configure and validate observability archive services
+      when: not ansible_check_mode
+      ansible.builtin.include_tasks: services.yml
+
+    - name: Verify live observability archive endpoints
+      when: not ansible_check_mode
+      ansible.builtin.include_tasks: verify.yml
