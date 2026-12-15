@@ -1,0 +1,61 @@
+---
+obs_archive_enabled: false
+obs_archive_decommission: false
+obs_archive_target: ""
+
+obs_archive_ingest_enabled: true
+obs_archive_reader_enabled: true
+obs_archive_backup_enabled: true
+
+obs_archive_ingest_domain: ""
+obs_archive_reader_domain: ""
+obs_archive_ingest_port: 18438
+obs_archive_reader_port: 18439
+obs_archive_ingest_concurrency: 4
+
+obs_archive_tls_cert: ""
+obs_archive_tls_key: ""
+obs_archive_ingest_tls_cert: "{{ obs_archive_tls_cert }}"
+obs_archive_ingest_tls_key: "{{ obs_archive_tls_key }}"
+obs_archive_reader_tls_cert: "{{ obs_archive_tls_cert }}"
+obs_archive_reader_tls_key: "{{ obs_archive_tls_key }}"
+
+obs_archive_jfs_url: ""
+obs_archive_jfs_sha256: ""
+obs_archive_otlp_url: ""
+obs_archive_otlp_sha256: ""
+
+obs_archive_service_user: victoria-archive
+obs_archive_service_group: victoria-archive
+obs_archive_mount_point: /srv/victoria_archive
+obs_archive_meta_dir: /var/lib/victoria-archive-jfs
+obs_archive_meta_url: "sqlite3:///var/lib/victoria-archive-jfs/meta.db"
+obs_archive_aws_config_file: /etc/victoria-archive-jfs/aws-config
+obs_archive_cache_archive_dir: /var/cache/obs-archive
+
+obs_archive_bootstrap_cred: /etc/credstore.encrypted/victoria-archive-bootstrap
+obs_archive_ingest_auth_cred: /etc/credstore.encrypted/obs-ingest-auth
+obs_archive_reader_auth_cred: /etc/credstore.encrypted/obs-archive-auth
+
+# S3 request-cost optimization defaults for observability workloads:
+# coalesce small telemetry writes in local SSD staging (--writeback + --upload-delay)
+# and retain recently written/read blocks on local SSD instead of 64 MiB memory cache.
+obs_archive_jfs_cache_dir: /var/cache/victoria-archive-jfs
+obs_archive_jfs_cache_size_mb: 4096
+obs_archive_jfs_buffer_size_mb: 128
+obs_archive_jfs_writeback: true
+obs_archive_jfs_upload_delay: "60s"
+obs_archive_jfs_max_uploads: 4
+obs_archive_jfs_cache_large_write: true
+obs_archive_jfs_cache_eviction: "lru"
+obs_archive_jfs_cache_expire: "72h"
+obs_archive_jfs_attr_cache: "30s"
+obs_archive_jfs_entry_cache: "30s"
+obs_archive_jfs_dir_entry_cache: "30s"
+obs_archive_jfs_open_cache: "60s"
+obs_archive_jfs_readdir_cache: true
+obs_archive_jfs_prefetch: 1
+
+obs_archive_backup_on_calendar: "daily"
+obs_archive_backup_randomized_delay: "10m"
+obs_archive_backup_retention_days: 7

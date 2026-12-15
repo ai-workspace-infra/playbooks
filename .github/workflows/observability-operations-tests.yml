@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - observability_operations.yml
+      - pull_obs_archive.yml
+      - roles/vhosts/obs_archive/**
+      - tests/test_obs_archive_role_contract.py
       - observability_closure_acceptance.yml
       - observability_alert_config_review.yml
       - roles/vhosts/observability_alert_config_review/**
@@ -36,6 +39,9 @@ on:
     branches: [main]
     paths:
       - observability_operations.yml
+      - pull_obs_archive.yml
+      - roles/vhosts/obs_archive/**
+      - tests/test_obs_archive_role_contract.py
       - observability_closure_acceptance.yml
       - observability_alert_config_review.yml
       - roles/vhosts/observability_alert_config_review/**
@@ -79,6 +85,7 @@ jobs:
         run: >-
           python3 -m unittest
           tests/test_observability_operations_role_contract.py
+          tests/test_obs_archive_role_contract.py
           tests/test_observability_post_dns_cutover.py
           tests/test_observability_local_grafana.py
           tests/test_observability_closure_acceptance.py
@@ -97,6 +104,7 @@ jobs:
         run: |
           for script in roles/docker/observability_server_operations/files/*.sh; do bash -n "$script"; done
           ansible-playbook --syntax-check -i 'localhost,' observability_operations.yml
+          ansible-playbook --syntax-check -i 'localhost,' pull_obs_archive.yml
           ansible-playbook --syntax-check -i 'localhost,' observability_closure_acceptance.yml
           ansible-playbook --syntax-check -i 'localhost,' scope_host_grafana_dashboards.yml
           ansible-playbook --syntax-check -i 'localhost,' import_starsl_k8s_dashboard.yml

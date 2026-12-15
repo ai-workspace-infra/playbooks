@@ -1,0 +1,50 @@
+---
+- name: Require explicit host confirmation before decommissioning archive services
+  ansible.builtin.assert:
+    that:
+      - obs_archive_target | length > 0
+      - obs_archive_target == ansible_facts.fqdn
+    fail_msg: "Decommission requires obs_archive_target == ansible_facts.fqdn"
+
+- name: Stop and disable dependent archive services before unmounting JuiceFS
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop:
+    - obs-ingest-receiver.service
+    - obs-archive-reader.service
+    - obs-archive-jfs-backup.timer
+    - obs-archive-jfs-backup.service
+  failed_when: false
+
+- name: Stop and disable JuiceFS mount service so writeback blocks flush cleanly
+  ansible.builtin.systemd:
+    name: obs-archive-juicefs.service
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: Remove archive systemd unit files and Fluxgate site fragments
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{
+      [
+        '/etc/systemd/system/obs-ingest-receiver.service',
+        '/etc/systemd/system/obs-archive-reader.service',
+        '/etc/systemd/system/obs-archive-jfs-backup.timer',
+        '/etc/systemd/system/obs-archive-jfs-backup.service',
+        '/etc/systemd/system/obs-archive-juicefs.service',
+        '/usr/local/libexec/obs-archive-jfs-backup'
+      ]
+      + (['/etc/fluxgate/conf.d/' ~ obs_archive_ingest_domain ~ '.conf'] if (obs_archive_ingest_domain | length > 0) else [])
+      + (['/etc/fluxgate/conf.d/' ~ obs_archive_reader_domain ~ '.conf'] if (obs_archive_reader_domain | length > 0) else [])
+    }}
+  notify:
+    - Reload systemd daemon
+    - Reload fluxgate
+
+- name: Flush handlers to reload systemd and Fluxgate
+  ansible.builtin.meta: flush_handlers

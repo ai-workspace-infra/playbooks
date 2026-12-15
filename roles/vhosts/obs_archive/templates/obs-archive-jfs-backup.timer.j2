@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily backup of JuiceFS SQLite metadata
+
+[Timer]
+OnCalendar={{ obs_archive_backup_on_calendar }}
+Persistent=true
+RandomizedDelaySec={{ obs_archive_backup_randomized_delay }}
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,23 @@
+[Unit]
+Description=Read-only Victoria telemetry archive API ({{ obs_archive_reader_domain }})
+BindsTo=obs-archive-juicefs.service
+After=obs-archive-juicefs.service
+
+[Service]
+User={{ obs_archive_service_user }}
+Group={{ obs_archive_service_group }}
+LoadCredentialEncrypted=auth.yaml:{{ obs_archive_reader_auth_cred }}
+ExecStart=/usr/local/libexec/victoria-archive-otlp -mode=read -port={{ obs_archive_reader_port }} -mount={{ obs_archive_mount_point }} -auth-config=%d/auth.yaml
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths={{ obs_archive_mount_point }}
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
